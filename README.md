@@ -30,7 +30,7 @@ FM-1 card and the VIBE FM entry can each have a repository of their own on the h
     sh release.sh 1.3                                    # the .fwsc in fm1/out/, as a release builds it
 
 `release.sh` fetches fm1-base, felucca-bsp, JieLi's toolchain and Python at pinned versions, each checked by hash. A
-version tag (`v1.9`) has the hub's shared workflow run it and sign the package (`.github/workflows/release.yml`);
+version tag (`v1.3`) has the hub's shared workflow run it and sign the package (`.github/workflows/release.yml`);
 `ci.yml` runs the checks and the same build on every push.
 
 Built with [fm1-base](https://github.com/charlesvestal/fm1-base) by Charles Vestal (MPL-2.0) and felucca-bsp, both
