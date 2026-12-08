@@ -1,0 +1,144 @@
+# QA: the keys and the loop buttons are read in the 1 kHz tick (app_tick), not in the main loop, which on the FM-1
+# waits up to a screen's frame (~77 ms) between looks; the main loop's own words to the player lock the tick out
+# (fa_post). What they do is as before: FX a millisecond before a white key makes the key FX's, a key held across a
+# save, a page and a change of the way to play ends when it comes up, every key at once and let go leaves nothing
+# sounding, REC and PLAY answer, a key leant on presses harder.
+wait 1300
+master 4096
+spin PRESET 19
+expect sound0 19
+# (SWELL PAD: a sound that holds as long as its note)
+# FX a millisecond before a white key: the key is an effect, no note
+press FX
+wait 1
+key w3 down
+wait 60
+expect fxmask 8
+expect live 0
+key w3 up
+wait 30
+expect fxmask 0
+release FX
+wait 30
+expect latch 0
+# a key held across SAVE, a page and the way to play ends when it comes up
+key 7 down
+wait 80
+expect live 1
+expect vnote 60
+tap SAVE
+wait 300
+tap GLO
+wait 50
+expect page 1
+tap HOME
+wait 50
+expect page 0
+tap ARP
+wait 50
+expect mode 1
+expect live 1
+key 7 up
+wait 4000
+expect live 0
+expect fingers 0
+tap ARP
+tap ARP
+tap ARP
+tap ARP
+wait 50
+expect mode 0
+# every key at once, then all let go: nothing left sounding
+key 0 down
+key 1 down
+key 2 down
+key 3 down
+key 4 down
+key 5 down
+key 6 down
+key 7 down
+key 8 down
+key 9 down
+key 10 down
+key 11 down
+key 12 down
+key 13 down
+key 14 down
+key 15 down
+key 16 down
+key 17 down
+key 18 down
+key 19 down
+key 20 down
+key 21 down
+key 22 down
+key 23 down
+key 24 down
+key 25 down
+key 26 down
+wait 300
+expect live >5
+key 0 up
+key 1 up
+key 2 up
+key 3 up
+key 4 up
+key 5 up
+key 6 up
+key 7 up
+key 8 up
+key 9 up
+key 10 up
+key 11 up
+key 12 up
+key 13 up
+key 14 up
+key 15 up
+key 16 up
+key 17 up
+key 18 up
+key 19 up
+key 20 up
+key 21 up
+key 22 up
+key 23 up
+key 24 up
+key 25 up
+key 26 up
+wait 5000
+expect live 0
+# REC's press opens a take at once, its second closes it; PLAY stops and starts
+tap REC
+wait 30
+expect state0 1
+tapkey 7
+wait 300
+tapkey 11
+wait 300
+tap REC
+wait 30
+expect state0 2
+expect takes0 1
+expect running 1
+tap PLAY
+wait 30
+expect running 0
+tap PLAY
+wait 30
+expect running 1
+# FX + REC (both the tick's, in the order pressed) clears the part
+press FX
+wait 1
+tap REC
+wait 50
+release FX
+wait 30
+expect state0 0
+# a key leant on presses harder
+key 7 down 100 80
+wait 600
+expect vpress >75
+key 7 up
+wait 4000
+expect live 0
+expect cuts 0

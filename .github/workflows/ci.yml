@@ -1,0 +1,67 @@
+# FINGERPAINT for the FM-1: checks it and builds its package on every push, the way a release builds it (release.sh).
+# It releases nothing: a version tag does that (release.yml, the hub's shared workflow).
+name: ci
+
+on:
+  push:
+    branches: ['main', 'claude/**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: numpy (Ubuntu's own package)
+        run: sudo apt-get install -y -qq python3-numpy
+
+      - name: dicebox on its bench, and the copy the firmware builds with
+        run: |
+          sh dicebox/test.sh
+          sh dicebox/check.sh fm1/app
+
+      - name: The engine and the player on the bench
+        run: sh fm1/build.sh check
+
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: The package, as a release builds it
+        run: sh release.sh
+
+      - name: The package and its SHA-256
+        run: |
+          ls -l fm1/out/
+          sha256sum fm1/out/*.fwsc
+
+      # (as text in the log, between @@FILE and @@END: for a session that can read logs but not artifacts)
+      - name: The package in the log (base64)
+        run: |
+          for f in fm1/out/*.fwsc; do
+            echo "@@FILE $(basename "$f") $(stat -c %s "$f")"
+            base64 -w 120 "$f"
+            echo "@@END"
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fingerpaint-fm1-fwsc
+          path: fm1/out/*.fwsc
+          if-no-files-found: error

@@ -1,0 +1,20 @@
+# FINGERPAINT FM-1: words for a screen reader (fm1-reader): the text on the screen <TAB> what to say.
+# url: https://raw.githubusercontent.com/ewlusky/fingerpaint/main/fm1/app/web/words/
+FINGERPAINT	fingerpaint
+SHAPE FX	shape effects
+5x5 IN KEY	five by five in key
+5x5 ALL NOTES	five by five, every note
+4x4	four by four
+2x2	two by two
+1x1	one big pad
+PENTA MIN	minor pentatonic
+PENTA MAJ	major pentatonic
+HARM MIN	harmonic minor
+MIXOLYD	mixolydian
+BT	bluetooth
+1/4	quarter notes
+1/8T	eighth note triplets
+1/8	eighth notes
+1/16T	sixteenth note triplets
+1/16	sixteenth notes
+1/32	thirty-second notes

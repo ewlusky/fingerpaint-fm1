@@ -1,0 +1,58 @@
+# QA: a note is never left hanging by a link that goes away while a finger is down: a computer (a tablet) playing
+# over Bluetooth that disconnects, the pad let go with SAVE on PAD LINK, and SETUP's MPE changed under a held note.
+wait 1300
+master 4096
+spin PRESET 19
+expect sound0 19
+# (SWELL PAD: a sound that holds as long as its note)
+# a computer linked to the FM-1 over Bluetooth plays a finger on MPE channel 2, then goes
+ble connect
+wait 100
+midi BLE 91 3C 64
+wait 80
+expect fingers 1
+expect live 1
+ble disconnect
+wait 100
+expect fingers 0
+wait 4000
+expect live 0
+# the pad linked, a finger down, and SAVE on PAD LINK lets the pad go
+tap GLO
+expect page 1
+wait 800
+tap SAVE
+wait 500
+expect ble_dev 4
+midi BLE-DEV 91 3E 64
+wait 80
+expect fingers 1
+expect live 1
+tap SAVE
+wait 100
+expect fingers 0
+wait 4000
+expect live 0
+# SETUP: MPE from AUTO to OFF while a finger (through a computer, on USB) is down; its note-off then comes as a
+# keyboard's and must still end it
+tap GLO
+expect page 2
+turn SELECT 5
+expect row 5
+midi USB 91 40 64
+wait 80
+expect fingers 1
+expect live 1
+turn K1 2
+wait 50
+expect mpe 2
+expect fingers 0
+midi USB 81 40 00
+wait 4000
+expect live 0
+turn K1 -2
+wait 50
+expect mpe 0
+tap HOME
+expect page 0
+expect cuts 0

@@ -1,0 +1,152 @@
+# FINGERPAINT FM-1 in fm1-base's host simulator (fm1/build.sh host): the start, the parts, the knobs and their
+# pages, the way to play, the pages, saving, a restart, a screen reader.
+wait 700
+expect cuts 0
+expect page 0
+expect mode 0
+expect sel 0
+expect sound0 0
+expect sound1 7
+expect sound2 12
+expect sound3 27
+expect two 1
+expect limit 8
+expect dirty 0
+shot boot.png
+# the parts: their four buttons, and SELECT
+tap ENV
+expect sel 1
+turn SELECT 2
+expect sel 3
+turn SELECT -5
+expect sel 0
+tap EDIT
+expect sel 3
+tap LFO
+expect sel 2
+# PRESET: the selected part's sound
+turn PRESET 1
+expect sound2 13
+expect dirty 1
+shot sound.png
+# the knobs: PLAY's page (TONE SPACE PRESS SLIDE), then HOME and ALGO for the next pages
+turn K1 3
+expect tone2 56
+tap HOME
+expect kpage 1
+# MOTION (GLIDE VIBRATO DELAY TREMOLO): the selected part's (part 3)
+turn ALGO 1
+expect kpage 2
+expect porta2 0
+expect vdelay2 30
+turn K1 5
+expect porta2 10
+turn K2 10
+expect vib2 20
+turn K4 3
+expect trem2 6
+shot motion.png
+turn K1 -5
+turn K2 -10
+turn K4 -3
+expect porta2 0
+expect vib2 0
+expect trem2 0
+turn ALGO 1
+expect kpage 3
+turn K4 -5
+expect level3 70
+shot mix.png
+turn ALGO 1
+expect kpage 4
+turn K1 5
+expect depth 60
+shot fxknobs.png
+turn ALGO 1
+expect kpage 5
+shot diceknobs.png
+turn ALGO 1
+expect kpage 0
+turn ALGO -1
+expect kpage 5
+turn ALGO -1
+turn ALGO -1
+turn ALGO -1
+turn ALGO -1
+expect kpage 1
+# ARP: the way to play, round
+tap ARP
+expect mode 1
+shot paint.png
+tap ARP
+expect mode 2
+tap ARP
+expect mode 3
+shot shapefx.png
+tap ARP
+expect mode 4
+shot field.png
+tap ARP
+expect mode 0
+# the keys' octave
+tap OCT+
+expect octave 1
+tap OCT-
+tap OCT-
+expect octave -1
+tap OCT+
+expect octave 0
+# GLO: the pad's link, then SETUP, then back
+tap GLO
+expect page 1
+wait 100
+shot link.png
+tap GLO
+expect page 2
+shot setup.png
+turn SELECT 5
+expect row 5
+turn K1 1
+expect mpe 1
+turn K1 -1
+expect mpe 0
+turn SELECT 5
+expect row 10
+turn K1 -1
+expect scale 6
+turn K1 1
+expect scale 7
+turn SELECT 20
+expect row 19
+shot setup_end.png
+tap HOME
+expect page 0
+expect cuts 0
+# SAVE keeps the settings; a restart finds them
+tap SAVE
+wait 50
+expect dirty 0
+expect store_writes >0
+shot saved.png
+reboot
+wait 700
+expect sel 0
+expect sound2 13
+expect tone2 56
+expect level3 70
+expect depth 60
+expect kpage 1
+expect dirty 0
+# a screen reader hears where things stand, and what changes
+listen
+wait 100
+said FINGERPAINT. WAY TO PLAY DUO. PART 1 GLASS KEYS
+tap ARP
+wait 50
+said WAY TO PLAY PAINT
+tap ENV
+wait 50
+tap GLO
+wait 50
+said PAD LINK
+expect cuts 0

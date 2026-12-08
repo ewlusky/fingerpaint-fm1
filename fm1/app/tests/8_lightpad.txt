@@ -1,0 +1,227 @@
+# FINGERPAINT FM-1 1.3 in the host simulator: a ROLI Lightpad on the USB port (behind a powered hub), set up by
+# FINGERPAINT. When it links, FINGERPAINT's settings go out as ROLI's SysEx (MPE, channels, bend, slide, the
+# sensitivities, key, scale, octave, grid); the pad answers; its fingers then play on any channel (a pad left in
+# single-channel mode still glides); its side button steps the parts; ARP held sustains; OCT moves the pad's grid with
+# the keys, FX + OCT the key; PAD FEEL goes to the pad; HOME held opens PAD CHECK. (The simulator's USB host is the
+# only way in that takes SysEx from a script: Bluetooth is the same code past the link.)
+wait 1300
+master 4096
+tap GLO
+expect page 1
+turn K1 1
+wait 50
+expect usb_host 1
+tap HOME
+expect page 0
+usbh plug Lightpad_Block
+wait 400
+expect usbh 2
+expect pad_to 1
+expect pad_sent 0
+# nothing for 0.6 s after the link, then a setting each 25 ms or so
+wait 1500
+expect pad_sent >16
+expect pad_done 1
+expect usbh_sysex >80
+expect_out USBH F0 00 21
+expect pad_set 0
+# the pad answers what it is asked: MPE on, the slide from the touch, bend 48, the 5 x 5
+usbh pkt 04F00021
+usbh pkt 04107740
+usbh pkt 04520900
+usbh pkt 04000043
+usbh pkt 04040400
+usbh pkt 04000000
+usbh pkt 04000000
+usbh pkt 04001001
+usbh pkt 04000000
+usbh pkt 070029F7
+usbh pkt 04F00021
+usbh pkt 04107740
+usbh pkt 04520900
+usbh pkt 04000043
+usbh pkt 040E0800
+usbh pkt 04000000
+usbh pkt 04000000
+usbh pkt 04001001
+usbh pkt 04000000
+usbh pkt 07003BF7
+usbh pkt 04F00021
+usbh pkt 04107740
+usbh pkt 04520900
+usbh pkt 04000043
+usbh pkt 04064001
+usbh pkt 04000000
+usbh pkt 04000000
+usbh pkt 04001001
+usbh pkt 04000000
+usbh pkt 07002EF7
+usbh pkt 04F00021
+usbh pkt 04107740
+usbh pkt 04520900
+usbh pkt 04000043
+usbh pkt 04281400
+usbh pkt 04000000
+usbh pkt 04000000
+usbh pkt 04001001
+usbh pkt 04000000
+usbh pkt 070045F7
+wait 100
+expect pad_heard 4
+expect pad_answers 1
+expect pad_mpe 1
+expect pad_set 1
+expect pad_link 1
+# a finger on channel 1 (as a pad in single-channel mode sends it) is still a finger: it glides a semitone a pad
+usbh midi E0 00 40
+usbh midi B0 4A 40
+usbh midi D0 20
+usbh midi 90 3C 64
+wait 80
+expect fingers 1
+expect vnote 60
+expect vpart 0
+usbh midi E0 2B 41
+wait 150
+expect vpitch >605
+expect vpitch <615
+usbh midi D0 7F
+wait 80
+expect vpress >90
+usbh midi 80 3C 40
+wait 60
+expect fingers 0
+# PAD CHECK: HOME held. It stays up when HOME comes up; HOME again: back
+press HOME
+wait 800
+expect page 3
+release HOME
+wait 50
+expect page 3
+shot pad_check.png
+tap HOME
+expect page 0
+expect kpage 0
+# the side button: the pad's grid changes by itself (it steps its own grid), and FINGERPAINT counts a press
+usbh pkt 04F00021
+usbh pkt 04107740
+usbh pkt 04520900
+usbh pkt 04000043
+usbh pkt 04280400
+usbh pkt 04000000
+usbh pkt 04000000
+usbh pkt 04001001
+usbh pkt 04000000
+usbh pkt 070035F7
+wait 100
+expect pad_side 1
+expect sel 1
+shot side.png
+# three more: round to the kit (part 4) and back to part 1
+wait 900
+usbh pkt 04F00021
+usbh pkt 04107740
+usbh pkt 04520900
+usbh pkt 04000043
+usbh pkt 04280800
+usbh pkt 04000000
+usbh pkt 04000000
+usbh pkt 04001001
+usbh pkt 04000000
+usbh pkt 070019F7
+wait 100
+wait 900
+usbh pkt 04F00021
+usbh pkt 04107740
+usbh pkt 04520900
+usbh pkt 04000043
+usbh pkt 04280400
+usbh pkt 04000000
+usbh pkt 04000000
+usbh pkt 04001001
+usbh pkt 04000000
+usbh pkt 070035F7
+wait 100
+wait 900
+usbh pkt 04F00021
+usbh pkt 04107740
+usbh pkt 04520900
+usbh pkt 04000043
+usbh pkt 04280400
+usbh pkt 04000000
+usbh pkt 04000000
+usbh pkt 04001001
+usbh pkt 04000000
+usbh pkt 070035F7
+wait 100
+expect pad_side 4
+expect sel 0
+# ARP held: a note rings on after the finger lets go, until ARP comes up; ARP held is not a tap (the way to play stays)
+# (part 2's SUB PRESS: let go, it is gone in a fraction of a second)
+tap ENV
+expect sel 1
+expect mode 0
+press ARP
+wait 400
+usbh midi 91 40 64
+wait 100
+usbh midi 81 40 40
+wait 800
+expect live >0
+release ARP
+wait 50
+expect mode 0
+wait 1000
+expect live 0
+tap SEL
+expect sel 0
+# OCT+: the keys and the pad's grid an octave up; FX + OCT+: the key a semitone up; both OCT at once: the middle
+tap OCT+
+expect octave 1
+expect grid_oct 1
+press FX
+wait 20
+tap OCT+
+release FX
+wait 40
+expect key 1
+expect octave 1
+press OCT+
+wait 40
+expect octave 2
+expect grid_oct 2
+tap OCT-
+release OCT+
+wait 40
+expect octave 0
+expect grid_oct 0
+press FX
+wait 20
+tap OCT-
+release FX
+wait 40
+expect key 0
+# SETUP's PAD FEEL: more goes to the pad (its sensitivities)
+tap GLO
+tap GLO
+expect page 2
+turn SELECT 12
+expect row 12
+turn K1 1
+expect feel 1
+turn SELECT 1
+expect row 13
+turn K1 1
+expect pad_notes 1
+turn K1 -1
+turn SELECT -1
+turn K1 -1
+expect feel 0
+tap HOME
+expect page 0
+# unplugged: no pad, nothing set up
+usbh unplug
+wait 100
+expect pad_to 0
+expect pad_link 0
+expect cuts 0

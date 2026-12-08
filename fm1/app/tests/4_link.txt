@@ -1,0 +1,98 @@
+# FINGERPAINT FM-1 in the host simulator: the pad's link. Bluetooth: linked, let go, linked again, found again by
+# itself after a restart; Bluetooth off in SETUP. USB: the port turned into a host, a pad plugged in and pulled out.
+wait 1300
+tap GLO
+expect page 1
+expect ble_dev 1
+wait 800
+tap SAVE
+wait 500
+expect ble_dev 4
+expect padname 1
+shot linked.png
+# SAVE again lets it go; nothing is looked for by itself while the page is up but the scan goes on
+tap SAVE
+wait 100
+expect ble_dev 1
+expect hunting 0
+wait 700
+tap SAVE
+wait 500
+expect ble_dev 4
+tap HOME
+expect page 0
+shot linked_main.png
+# a restart: the pad linked last is looked for and linked, with no hand on the panel
+reboot
+wait 300
+expect hunting 1
+shot looking.png
+wait 2500
+expect ble_dev 4
+expect hunting 0
+expect page 0
+shot found_again.png
+# its fingers play
+midi BLE-DEV 91 3C 64
+wait 60
+expect fingers 1
+expect vnote 60
+midi BLE-DEV 81 3C 40
+wait 60
+expect fingers 0
+# SETUP: Bluetooth off (row 17), and on again
+tap GLO
+tap GLO
+expect page 2
+turn SELECT 16
+expect row 16
+turn K1 -1
+wait 50
+expect ble_off 1
+expect ble 0
+expect ble_dev 0
+expect hunting 0
+shot bt_off.png
+tap GLO
+expect page 0
+tap GLO
+expect page 1
+shot link_bt_off.png
+tap GLO
+expect page 2
+turn K1 1
+wait 50
+expect ble_off 0
+tap HOME
+# USB: on the link page a knob makes the port a host; a pad behind a powered hub plays
+tap GLO
+expect page 1
+expect usbh 0
+turn K1 1
+wait 50
+expect usb_host 1
+expect usbh 1
+usbh plug MPE_Pad
+wait 400
+expect usbh 2
+shot usb_pad.png
+tap HOME
+usbh midi 91 3C 64
+wait 60
+expect fingers 1
+expect vnote 60
+shot usb_finger.png
+# pulled out with a finger down: its note is let go
+usbh unplug
+wait 80
+expect usbh 1
+expect fingers 0
+shot usb_lost.png
+tap GLO
+turn K1 -1
+wait 50
+expect usb_host 0
+expect usbh 0
+tap HOME
+expect page 0
+expect cuts 0

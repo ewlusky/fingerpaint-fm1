@@ -1,0 +1,174 @@
+# FINGERPAINT FM-1 in the host simulator: the pad linked by Bluetooth MIDI (the simulator's stand-in is "BLE MIDI"),
+# its MPE fingers, and four of the ways to play: DUO, PAINT, SHAPE, SHAPE FX (FIELD has a script of its own). Then a
+# kit on the pad and the grid that follows the pad.
+wait 1300
+expect hunting 0
+tap GLO
+expect page 1
+wait 800
+shot link_found.png
+tap SAVE
+wait 500
+expect ble_dev 4
+expect padname 1
+expect store_writes >0
+shot link_linked.png
+tap HOME
+expect page 0
+master 4096
+tap LFO
+expect sel 2
+turn PRESET -20
+expect sound2 0
+# DUO: a finger (MPE channel 2): where it landed, its pressure, its glide, then its note
+midi BLE-DEV B1 4A 40
+midi BLE-DEV D1 00
+midi BLE-DEV E1 00 40
+midi BLE-DEV 91 3C 64
+wait 80
+expect fingers 1
+expect live 1
+expect vnote 60
+expect vpart 2
+expect surf_n 4
+midi BLE-DEV D1 64
+wait 80
+expect vpress >70
+midi BLE-DEV E1 00 48
+wait 150
+expect vpitch >654
+expect vpitch <666
+shot finger.png
+# (a glide past the picture's edge: two octaves up; the dot stays at the edge)
+midi BLE-DEV E1 00 60
+wait 150
+expect vpitch >834
+expect vpitch <846
+shot far_glide.png
+midi BLE-DEV E1 00 40
+midi BLE-DEV B1 4A 64
+wait 150
+expect vslide >90
+midi BLE-DEV 81 3C 5A
+wait 50
+expect fingers 0
+# two fingers, a channel each
+midi BLE-DEV 92 3F 5A
+midi BLE-DEV 93 43 5A
+wait 60
+expect fingers 2
+expect live >1
+shot two_fingers.png
+midi BLE-DEV 82 3F 00
+midi BLE-DEV 83 43 00
+wait 50
+expect fingers 0
+expect layout 0
+wait 4000
+expect live 0
+# PAINT: the pad plays, the keys are the effects (white) and the loop pedal (black)
+tap ARP
+expect mode 1
+key w0 down
+wait 60
+expect fxmask 1
+key w0 up
+wait 60
+expect fxmask 0
+tapkey b2
+wait 30
+expect state2 1
+midi BLE-DEV 92 3F 5A
+wait 200
+midi BLE-DEV 82 3F 00
+wait 500
+tapkey b2
+wait 30
+expect state2 2
+expect events2 >1
+peakreset
+wav paint.wav
+wait 1500
+wavstop
+expect peak_db_min -40
+shot paint.png
+wait 2500
+# SHAPE: the keys play, a finger on the pad presses, bends and brightens their notes
+tap ARP
+expect mode 2
+key 7 down
+wait 120
+expect live 1
+expect vnote 60
+expect vpress >66
+expect vpress <78
+midi BLE-DEV B1 4A 40
+midi BLE-DEV D1 14
+midi BLE-DEV E1 00 40
+midi BLE-DEV 91 3C 64
+wait 80
+expect shaping 1
+expect fingers 1
+expect live 1
+midi BLE-DEV D1 7F
+wait 150
+expect vpress >90
+midi BLE-DEV E1 00 42
+wait 200
+expect vpitch >611
+expect vpitch <619
+shot shape.png
+midi BLE-DEV B1 4A 6E
+wait 200
+expect vslide >80
+midi BLE-DEV 81 3C 00
+wait 250
+expect shaping 0
+expect vpitch >597
+expect vpitch <603
+key 7 up
+wait 100
+# SHAPE FX: the pad's squares punch the effects in, from the bottom left one
+tap ARP
+expect mode 3
+midi BLE-DEV 91 30 64
+midi BLE-DEV D1 40
+wait 60
+expect fxmask 1
+midi BLE-DEV 92 43 64
+wait 60
+expect fxmask 257
+shot shapefx.png
+midi BLE-DEV 81 30 00
+midi BLE-DEV 82 43 00
+wait 60
+expect fxmask 0
+expect fingers 0
+tap ARP
+expect mode 4
+tap ARP
+expect mode 0
+wait 4000
+expect live 0
+# a kit on the pad: the corner is its first drum. A note the grid cannot play changes the picture
+tap EDIT
+expect sel 3
+expect sound3 27
+midi BLE-DEV 91 30 64
+wait 40
+expect vnote 36
+midi BLE-DEV 81 30 00
+wait 40
+shot kit.png
+midi BLE-DEV 91 31 64
+wait 40
+midi BLE-DEV 81 31 00
+wait 40
+expect layout 1
+midi BLE-DEV 91 24 64
+wait 40
+midi BLE-DEV 81 24 00
+wait 40
+expect layout 2
+shot grid4.png
+expect cuts 0
