@@ -1,0 +1,41 @@
+# QA: on the list pages one knob does one job (Evan's rule 1): KNOB 1 changes SETUP's row and the USB port on PAD
+# LINK, SELECT picks; the other knobs leave them be.
+wait 1300
+tap GLO
+tap GLO
+expect page 2
+turn SELECT 4
+expect row 4
+expect tempo 120
+turn K2 3
+turn K3 3
+turn K4 3
+turn ALGO 3
+turn PRESET 3
+wait 50
+expect tempo 120
+expect row 4
+turn K1 2
+wait 50
+expect tempo 122
+turn K1 -2
+wait 50
+expect tempo 120
+shot setup_knob1.png
+tap GLO
+tap GLO
+expect page 1
+turn K2 1
+turn K3 1
+turn K4 1
+wait 50
+expect usb_host 0
+turn K1 1
+wait 50
+expect usb_host 1
+turn K1 -1
+wait 50
+expect usb_host 0
+tap HOME
+expect page 0
+expect cuts 0

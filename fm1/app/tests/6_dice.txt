@@ -1,0 +1,169 @@
+# FINGERPAINT FM-1 in the host simulator: the dice. The knobs' DICE page (DENSITY, DRIFT, RATE, STAY), a part's dice
+# number (FX + SELECT), and FIELD, the fifth way to play: what the keys and the pad play is painted into the part's
+# field, the field plays it on, REC writes it down as a loop of whole bars, FX + REC takes the field first and the
+# loop second. The tempo a field goes by before there is a loop is SETUP's.
+wait 700
+master 4096
+expect mode 0
+expect density0 100
+expect drift0 0
+expect rate0 1
+expect stay0 2
+expect dice0 1
+expect tempo 120
+expect field0 0
+expect fstep0 -1
+# the knobs' sixth page: a click of ALGO to the left of PLAY
+turn ALGO -1
+expect kpage 5
+shot dice.png
+turn K1 -5
+expect density0 90
+turn K2 3
+expect drift0 6
+turn K3 2
+expect rate0 3
+turn K3 9
+expect rate0 5
+turn K3 -4
+expect rate0 1
+turn K4 -1
+expect stay0 1
+turn K4 9
+expect stay0 5
+expect dirty 1
+shot dice_set.png
+# FX + SELECT: the selected part's dice number. SELECT alone still picks the part, and FX let go is no tap
+press FX
+wait 40
+turn SELECT 6
+wait 40
+expect dice0 7
+expect sel 0
+shot dice_number.png
+release FX
+wait 40
+expect fxmask 0
+turn SELECT 1
+expect sel 1
+expect dice1 1
+turn SELECT -1
+expect sel 0
+# FIELD: two keys are painted into part 1's field; it plays them on at the tempo, and their keys stay lit
+tap ARP
+tap ARP
+tap ARP
+tap ARP
+expect mode 4
+key 7 down 110
+wait 200
+key 11 down 80
+wait 300
+expect live 2
+key 7 up
+key 11 up
+wait 100
+expect field0 2
+expect fkeys 2
+expect bpm 120
+expect state0 0
+wait 1500
+expect fstep0 >-1
+peakreset
+wait 600
+expect peak_db_min -40
+shot field.png
+# a finger on the pad paints too
+midi USB B1 4A 40
+midi USB 91 43 64
+midi USB D1 70
+wait 300
+expect fingers 1
+midi USB 81 43 00
+wait 100
+expect fingers 0
+expect field0 3
+# the tempo before a loop: SETUP's fifth row
+tap GLO
+tap GLO
+expect page 2
+turn SELECT 4
+expect row 4
+turn K1 -30
+expect tempo 90
+shot setup_tempo.png
+tap HOME
+expect page 0
+wait 100
+expect bpm 90
+# REC writes the field down: the first loop is whole bars of that tempo (two here), and the field is spent
+tap REC
+wait 30
+expect state0 1
+wait 5000
+tap REC
+wait 700
+expect state0 2
+expect takes0 1
+expect looplen 235200
+expect events0 >6
+expect field0 0
+expect fkeys 0
+expect bpm 90
+peakreset
+wait 1500
+expect peak_db_min -40
+shot printed.png
+# new paint over the loop
+key 14 down 100
+wait 200
+key 14 up
+wait 300
+expect field0 1
+shot loop_field.png
+# FX + REC takes the field and leaves the loop; again, and the part is clear
+press FX
+wait 40
+tap REC
+wait 80
+expect field0 0
+expect state0 2
+tap REC
+wait 80
+expect state0 0
+release FX
+wait 40
+expect fxmask 0
+expect cuts 0
+# SAVE keeps the dice; a restart finds them
+tap SAVE
+wait 50
+expect dirty 0
+reboot
+wait 700
+expect density0 90
+expect drift0 6
+expect rate0 1
+expect stay0 5
+expect dice0 7
+expect tempo 90
+expect mode 4
+expect kpage 5
+# a screen reader hears the page's knobs and the dice number
+listen
+wait 100
+turn K4 -2
+wait 600
+said STAY 8 BARS
+turn K1 1
+wait 600
+said DENSITY 92
+press FX
+wait 40
+turn SELECT 1
+wait 100
+said PART 1 DICE 8
+release FX
+wait 40
+expect dice0 8
+expect cuts 0

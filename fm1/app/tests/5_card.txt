@@ -1,0 +1,104 @@
+# FINGERPAINT FM-1 in the host simulator: a whole piece from the pad. Part 1's loop and part 2's from its fingers,
+# then PAINT: two fingers on part 3 while a key holds an effect. Its last picture is the firmware's card
+# (fm1/docs/screen.png). A finger's slide controller comes before its note and says where on the pad it landed.
+wait 1300
+tap GLO
+wait 800
+tap SAVE
+wait 500
+expect ble_dev 4
+tap HOME
+expect page 0
+master 4096
+# part 1, GLASS KEYS: four notes of the second row
+tap REC
+wait 30
+expect state0 1
+midi BLE-DEV B1 4A 26
+midi BLE-DEV 91 3C 64
+wait 180
+midi BLE-DEV 81 3C 00
+wait 120
+midi BLE-DEV B1 4A 26
+midi BLE-DEV 91 3F 5A
+wait 180
+midi BLE-DEV 81 3F 00
+wait 120
+midi BLE-DEV B1 4A 26
+midi BLE-DEV 91 43 64
+wait 180
+midi BLE-DEV 81 43 00
+wait 120
+midi BLE-DEV B1 4A 26
+midi BLE-DEV 91 46 50
+wait 180
+midi BLE-DEV 81 46 00
+wait 90
+tap REC
+wait 30
+expect state0 2
+expect takes0 1
+expect running 1
+expect looplen >48000
+expect events0 >7
+expect layout 0
+# part 2, SUB PRESS: two long notes of the bottom row, pressed open; its loop closes with part 1's
+tap ENV
+expect sel 1
+tap REC
+wait 30
+expect state1 1
+midi BLE-DEV B1 4A 0D
+midi BLE-DEV 91 30 64
+midi BLE-DEV D1 60
+wait 500
+midi BLE-DEV 81 30 00
+wait 60
+midi BLE-DEV B1 4A 0D
+midi BLE-DEV 91 37 64
+midi BLE-DEV D1 50
+wait 400
+midi BLE-DEV 81 37 00
+wait 60
+tap REC
+wait 3000
+expect state1 2
+expect takes1 1
+expect events1 >3
+expect fingers 0
+# part 3, SAW HERO, in PAINT: the keys are the effects, the pad plays
+tap LFO
+expect sel 2
+tap ARP
+expect mode 1
+wait 1600
+key w14 down
+wait 60
+expect fxmask 16384
+midi BLE-DEV B2 4A 40
+midi BLE-DEV 92 48 64
+midi BLE-DEV D2 70
+midi BLE-DEV B3 4A 26
+midi BLE-DEV 93 43 5A
+midi BLE-DEV D3 30
+wait 80
+expect fingers 2
+expect layout 0
+midi BLE-DEV E2 00 46
+midi BLE-DEV B2 4A 5C
+wait 220
+expect vpart 2
+peakreset
+wait 300
+expect peak_db_min -40
+shot card.png
+midi BLE-DEV 82 48 00
+midi BLE-DEV 83 43 00
+key w14 up
+wait 80
+expect fingers 0
+expect fxmask 0
+expect state0 2
+expect state1 2
+expect state2 0
+expect cuts 0

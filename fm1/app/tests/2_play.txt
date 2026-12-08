@@ -1,0 +1,194 @@
+# FINGERPAINT FM-1 in the host simulator: the keys play, REC loops them (a layer, a layer off and back), mutes,
+# PLAY, the effects on the white keys and the loop pedal on the black ones while FX is held, a keyboard on MIDI.
+wait 700
+tap LFO
+expect sel 2
+turn PRESET -20
+expect sound2 0
+# a key plays part 3; leaning on it presses harder
+master 4096
+key 7 down
+wait 80
+expect live 1
+expect vnote 60
+expect vpart 2
+peakreset
+wait 150
+expect peak_db_min -40
+shot key.png
+# let go, GLASS KEYS rings on for more than a second (a release is as long as the sound asks for)
+key 7 up
+wait 1000
+expect live 1
+wait 3000
+expect live 0
+key 7 down 100 80
+wait 600
+expect vpress >75
+key 7 up
+wait 4000
+expect live 0
+# a struck sound that has died away under a key still held gives its voice back
+key 7 down
+wait 3000
+expect live 1
+wait 4000
+expect live 0
+key 7 up
+wait 50
+# REC: a take, closed by REC again; then it plays
+tap REC
+wait 30
+expect state2 1
+shot rec.png
+tapkey 7
+wait 300
+tapkey 11
+wait 300
+tap REC
+wait 30
+expect state2 2
+expect takes2 1
+expect looplen >20000
+expect running 1
+expect events2 >1
+# REC on a playing part: a layer on top
+tap REC
+wait 30
+expect state2 3
+tapkey 14
+wait 900
+shot layer.png
+tap REC
+wait 30
+expect state2 2
+expect takes2 2
+peakreset
+wav loop.wav
+wait 2500
+wavstop
+expect peak_db_min -40
+shot loop.png
+# REC held a second takes the layer off; SEQ brings it back
+press REC
+wait 1100
+expect takes2 1
+release REC
+wait 50
+expect state2 2
+tap SEQ
+wait 30
+expect takes2 2
+# FX + a part's button mutes it
+press FX
+wait 20
+tap LFO
+release FX
+wait 30
+expect mute2 1
+expect sel 2
+shot muted.png
+press FX
+wait 20
+tap LFO
+release FX
+wait 30
+expect mute2 0
+# PLAY stops the loops and starts them from the top
+tap PLAY
+wait 30
+expect running 0
+tap PLAY
+wait 30
+expect running 1
+# FX held: a white key is an effect while it is held; a double tap latches it; FX alone lets the latched go
+press FX
+wait 20
+key w3 down
+wait 60
+expect fxmask 8
+shot fx.png
+key w3 up
+wait 60
+expect fxmask 0
+key w10 down
+wait 60
+key w10 up
+wait 80
+key w10 down
+wait 60
+key w10 up
+wait 60
+expect latch 1024
+release FX
+wait 30
+expect latch 1024
+expect fxmask 1024
+peakreset
+wav lowpass.wav
+wait 1200
+wavstop
+tap FX
+wait 30
+expect latch 0
+expect fxmask 0
+# FX held: the black keys are the loop pedal. The second one records part 2 and closes it
+press FX
+wait 20
+tapkey b1
+wait 30
+expect sel 1
+expect state1 1
+release FX
+wait 20
+tapkey 7
+wait 300
+press FX
+wait 20
+tapkey b1
+release FX
+wait 2500
+expect state1 2
+expect takes1 1
+shot two_loops.png
+# black key 6 mutes part 2, the last one stops and starts
+press FX
+wait 20
+tapkey b5
+wait 30
+expect mute1 1
+tapkey b5
+wait 30
+expect mute1 0
+tapkey b10
+wait 30
+expect running 0
+tapkey b10
+wait 30
+expect running 1
+# FX + REC clears the selected part; FX + PLAY, twice, clears them all
+tap REC
+wait 50
+expect state1 0
+expect state2 2
+tap PLAY
+wait 50
+expect state2 2
+tap PLAY
+wait 80
+expect state2 0
+expect looplen 0
+release FX
+wait 30
+# a keyboard on MIDI channel 1 plays the keys' part
+tap LFO
+midi 90 40 64
+wait 60
+expect vnote 64
+expect vpart 2
+expect midi_n 1
+expect surf_n 0
+expect fingers 0
+midi 80 40 00
+wait 60
+expect cuts 0
