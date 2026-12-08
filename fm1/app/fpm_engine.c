@@ -281,6 +281,11 @@ static voice V[FP_VOICES];
 static int16_t STR[FP_VOICES][STRN] FP_BIG;
 static uint32_t vage;
 static int vgen[FP_VOICES];
+#ifdef FP_HOST                                       /* (the VIBE's MIDI OUT: a note lasts as long as its finger, also where
+                                                        the sound died away first; the FM-1 has no MIDI out) */
+uint32_t fp_held[FP_VOICES];                         /* a slot whose sound has ended while its finger is still down: its owner */
+static void held_end(uint32_t own) { for (int i = 0; i < FP_VOICES; i++) if (fp_held[i] == own) fp_held[i] = 0; }
+#endif
 static int cur_sub;                                  /* the step of the block the first step is working out */
 
 /* a block's copy of what the knobs say, a part each */
@@ -372,9 +377,15 @@ static void voice_on(uint32_t own, int group, int part, int note, float vel, int
   v->c_drum = (uint8_t)(s->kind == K_DRUM ? drum_of(note) : 0); v->c_loop = o->loop; v->c_autop = (uint8_t)autop; v->c_owner = own; v->c_age = vage;
   op_push(idx, OP_ON, n_onr++, 0);
   vgen[idx]++;
+#ifdef FP_HOST
+  fp_held[idx] = 0;
+#endif
 }
 static void voice_off(uint32_t own, float lift)
 {
+#ifdef FP_HOST
+  held_end(own);
+#endif
   int i = voice_find(own);
   if (i < 0 || !V[i].c_gate) return;
   V[i].c_gate = 0; V[i].c_owner = 0;                   /* (it answers to no one now: the slot's next note is another voice) */
@@ -384,6 +395,9 @@ static void voices_off_where(int part, int group, int loops_only)   /* group < 0
 {
   for (int i = 0; i < FP_VOICES; i++) {
     voice *v = &V[i];
+#ifdef FP_HOST
+    if (!v->c_on && fp_held[i] && (part < 0 || v->c_part == part) && (group < 0 || v->c_group == group) && (!loops_only || v->c_loop)) fp_held[i] = 0;
+#endif
     if (!v->c_on) continue;
     if (part >= 0 && v->c_part != part) continue;
     if (group >= 0 && v->c_group != group) continue;
@@ -1744,7 +1758,15 @@ void fp_block_begin(int frames)
   frames -= frames % FP_SUB; if (frames < FP_SUB) frames = FP_SUB;
   blk_frames = frames; blk_sub = frames / FP_SUB;
   n_onr = 0;
-  for (int i = 0; i < FP_VOICES; i++) { voice *v = &V[i]; v->nops = 0; if (!v->r.on) { v->c_on = 0; v->c_gate = 0; v->c_owner = 0; } }
+  for (int i = 0; i < FP_VOICES; i++) {
+    voice *v = &V[i]; v->nops = 0;
+    if (!v->r.on) {
+#ifdef FP_HOST
+      if (v->c_on && v->c_gate && v->c_owner) fp_held[i] = v->c_owner;
+#endif
+      v->c_on = 0; v->c_gate = 0; v->c_owner = 0;
+    }
+  }
 
   /* what the knobs say, once a block */
   float bk = 1.0f - f_coef(0.02f, SR / (float)frames);     /* levels move there in about 20 ms */
