@@ -11,5 +11,6 @@
   "cheat": "https://github.com/ewlusky/fingerpaint-fm1/blob/main/fm1/README.md",
   "image": "docs/card.png",
   "color": "#F84CA0",
-  "sounds": "own"
+  "sounds": "own",
+  "verify": "hub-4781be34"
 }
