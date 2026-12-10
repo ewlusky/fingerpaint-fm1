@@ -1,6 +1,5 @@
 {
   "what": "A synth for your fingers on the FM-1, played from a ROLI Lightpad over Bluetooth or USB: four parts loop every press, slide and glide, 30 wavetable sounds, a FIELD of painted notes plays on in the order you played, 16 punch-in effects and dice you can keep.",
-  "displayname": "FINGERPAINT",
   "author": "Evan",
   "kinds": [
     "synth"
