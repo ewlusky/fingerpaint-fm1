@@ -71,6 +71,9 @@ typedef struct {
   int32_t tempo;                      /* beats a minute until a first loop sets the tempo: 75..148 */
   int32_t feel;                       /* FEEL, how a strike becomes a level: 0 SOFT (a light touch, strike 20 of 127, 7 dB
                                          under the hardest), 1 MEDIUM (11 dB), 2 FIRM (17 dB) */
+  int32_t slide_knob;                 /* 1 (the FM-1 with no pad linked): the keys do not slide, so a part's SLIDE knob is
+                                         the slide itself, from the middle (left darker, right brighter); 0: how much a
+                                         finger's slide does. In the middle the two are the same */
   /* a host that leads (the VIBE in a DAW; the FM-1 leaves these 0): its tempo is the tempo before a loop, a first loop
      begins on the bar REC was pressed in and is whole bars long, and PLAY from the host lands where the song is */
   int32_t host_on;                    /* 1 = a host plays and gives a tempo */
@@ -103,6 +106,14 @@ typedef struct {
 } fp_state_t;
 extern fp_state_t fp_st;
 
+/* ---- keeping the loops (the FM-1, 1.4: SAVE held writes them to the flash, a power-on reads them back) ------------ */
+/* Kept: every part's layers (their touches, laps and DENSITY) and the first loop's length; not the fields, not what
+   could still be redone. The main loop calls these with the audio locked out (plat_lock), the loops stopped. */
+int fp_keep_size(void);                                      /* the bytes the loops take, kept (a header alone: no loop) */
+int fp_keep_read(uint32_t off, uint8_t *dst, int n);         /* the kept bytes from off: n of them (fewer at the end) */
+int fp_keep_load(const uint8_t *src, int n);                 /* the loops from kept bytes, in place of any (1 = done,
+                                                                0 = not loops this version reads: none then) */
+
 /* ---- the block -------------------------------------------------------------------------------------------------- */
 void fp_engine_init(float sr);
 void fp_block_begin(int frames);                            /* first core: commands and loops become each voice's list */
@@ -114,6 +125,33 @@ int  fp_sound_cat(int s);
 int  fp_sound_is_drums(int s);
 int  fp_sound_oct(int s);                                    /* semitones a sound sits under what is played (a bass: -12) */
 const char *fp_drum_name(int kit_sound, int note);           /* the drum a note plays in a kit ("KICK") */
+#ifdef FP_HOST
+/* ---- sounds from a pack (the VIBE only: NOISE packs read from a folder by fp_pack.c) ------------------------------
+   Slot k is sound FP_SOUNDS + k. The loader writes fp_pk[k] and its samples (fp_pk_pcm, mono, 16 bits) only while
+   fp_pk_gen[k] is 0 and fp_pk_ack[k] says the engine has seen that 0 (it has stopped every voice of the slot); then
+   fp_pack_ready(k) makes the sound and gives it a new generation. A voice of an older generation stops at once. */
+#define FP_PACKS  4
+#define FP_PREG   160                 /* regions (samples on keys and velocities) a sound may have */
+#define FP_NSND   (FP_SOUNDS + FP_PACKS)
+enum { PL_NONE, PL_ONESHOT, PL_CONT, PL_SUST };
+typedef struct {
+  int32_t off, len, loop0, loop1;     /* frames in fp_pk_pcm: where it starts, how long; its loop (from off; loop1 > loop0) */
+  float rate, root, gain;             /* its sample rate; the note it is in tune at (with tune and transpose); volume factor */
+  uint8_t lokey, hikey, lovel, hivel, loop, track, pad0, pad1;   /* track: 0 = every key plays it at its own pitch (a kit) */
+} fp_preg;
+typedef struct {
+  char name[24];
+  int32_t cat, drums, n, shift;       /* shift: semitones added to what is played (the grid's middle into the sound's range) */
+  float atk, rel;                     /* s */
+  float cut, res, pamp, pcut, scut, vcut, pvib, gain;   /* the filter and the five dimensions (fp_sound's meaning) */
+  char pad[16][12];                   /* a kit: what each pad is called */
+  fp_preg r[FP_PREG];
+} fp_pack_info;
+extern fp_pack_info fp_pk[FP_PACKS];
+extern const int16_t *fp_pk_pcm;
+extern volatile uint32_t fp_pk_gen[FP_PACKS], fp_pk_ack[FP_PACKS];
+void fp_pack_ready(int k, uint32_t gen);   /* the control flow: fp_pk[k] and its samples are in */
+#endif
 extern const char *const FP_FX_NAME[FP_FX];
 extern const char *const FP_CAT_NAME[CAT_COUNT];
 extern const char *const FP_RATE_NAME[FP_RATES];

@@ -56,7 +56,10 @@ enum { PE_KEY = 1,                    /* a = key 0..26 (0 = F3), b = velocity 1.
        PE_LINK_LOST,                  /* the pad or the keyboard went away: let its notes go */
        PE_FX_USED,                    /* FX was held for something the main loop does itself (the dice): letting go is no tap */
        PE_SIDE,                       /* the pad's side button: the next part (as NOISE's next instrument) */
-       PE_SUSTAIN };                  /* a = 1: notes ring on after the finger or the key lets go, 0: they all let go now */
+       PE_SUSTAIN,                    /* a = 1: notes ring on after the finger or the key lets go, 0: they all let go now */
+       PE_SIDE_HOLD };                /* 1.4, FINGERPAINT GRID on the pad: a = 1 the side button down (the pad's squares are the
+                                         effects while it is held), 0 up (b = how long it was held, ms: a quick press with no
+                                         effect touched is the next part) */
 enum { PB_FX,                         /* held: the keys work as in PAINT (white = effects, black = loops) */
        PB_PART1, PB_PART2, PB_PART3, PB_PART4,   /* select the part (FX held: mute it) */
        PB_REC,                        /* the selected part's loop button: record / play / a new layer; held a second = take a layer off (FX held: clear the part's field, or, when it has none, the part) */
@@ -84,6 +87,8 @@ typedef struct {
   volatile int32_t shaping;           /* SHAPE: a finger is on the pad */
   volatile int32_t fingers;           /* fingers on the pad now */
   volatile float tm[TM_COUNT];        /* the last touch: strike, press, glide (semitones), slide, lift */
+  volatile int32_t fx_layer;          /* 1.4: the pad's side button held: its squares are the effects */
+  volatile int32_t sel;               /* the selected part */
 } fpp_state_t;
 extern fpp_state_t fpp_st;
 void fpp_say_text(int code, int arg, const char **a, const char **b);   /* a message in two halves, for the screen */

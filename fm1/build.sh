@@ -15,9 +15,9 @@
 # without it the build is a development build ("DEV" on the SETUP page, identity FM-1_95300).
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
-PIN=0a31f39f6cf4d263e34debda6ebf03375c799ffb
-BSP_PIN=7a9d4da25e966b7635b6282f6da87025a4568e7e
-VERSION="${FINGERPAINT_FM1_VERSION:-1.3}"
+PIN=a62027dd80f663e1bec8e22662c8343872d76cb8
+BSP_PIN=135fe4ba3ae1c7988a0c95e41eda4cf22d556844
+VERSION="${FINGERPAINT_FM1_VERSION:-1.4}"
 B="${FM1_BASE_DIR:-$HERE/work/fm1-base}"
 MODE="${1:-package}"
 

@@ -74,15 +74,8 @@ turn ALGO -1
 turn ALGO -1
 turn ALGO -1
 expect kpage 1
-# ARP: the way to play, round
-tap ARP
-expect mode 1
-shot paint.png
-tap ARP
-expect mode 2
-tap ARP
-expect mode 3
-shot shapefx.png
+# ARP: the way to play. No pad here: the two the keys play alone, DUO and FIELD (10_nopad.txt has the rest)
+expect here 0
 tap ARP
 expect mode 4
 shot field.png
@@ -143,10 +136,16 @@ wait 100
 said FINGERPAINT. WAY TO PLAY DUO. PART 1 GLASS KEYS
 tap ARP
 wait 50
-said WAY TO PLAY PAINT
+said WAY TO PLAY FIELD
 tap ENV
 wait 50
 tap GLO
 wait 50
 said PAD LINK
 expect cuts 0
+# on SETUP it hears the load too (the bottom line's CPU figure)
+tap GLO
+wait 50
+said SETUP
+where
+said SUB PRESS. CPU 0

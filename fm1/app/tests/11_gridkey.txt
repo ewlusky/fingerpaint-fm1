@@ -1,0 +1,65 @@
+# FINGERPAINT FM-1 1.4 in the host simulator: FINGERPAINT GRID's screen on the Lightpad follows what moves its
+# colours. A KEY or a SCALE change recolours the pads where they are (no sweep), as a part or sound change does with
+# one; nothing changed, nothing sent. (The pad linked as in 8_lightpad; the program's upload is fm1/test/gridtest.c's.)
+wait 1300
+master 4096
+tap GLO
+turn K1 1
+wait 50
+expect usb_host 1
+tap HOME
+expect page 0
+usbh plug Lightpad_Block
+wait 1900
+expect pad_to 1
+expect pad_done 1
+gridon
+wait 100
+expect gridon 1
+expect gridsent 1
+wait 300
+expect gridsent 1
+# FX + OCT+: the key a semitone up. On the 5 x 5 the notes move with the key, so its colours stay where they are and
+# nothing is sent
+press FX
+wait 20
+tap OCT+
+release FX
+wait 60
+expect key 1
+expect gridsent 1
+# SETUP's SCALE: the pads' notes change, and their colours
+tap GLO
+tap GLO
+expect page 2
+turn SELECT 10
+expect row 10
+turn K1 -1
+wait 60
+expect scale 6
+expect gridsent 2
+turn K1 1
+wait 60
+expect gridsent 3
+# PAD GRID 4 x 4, by way of 5 x 5 EVERY NOTE (a screen each); there the notes stay put and the KEY moves the root: recoloured, no sweep
+turn SELECT -2
+expect row 8
+turn K1 3
+wait 60
+expect grid 3
+expect gridsent 5
+tap HOME
+press FX
+wait 20
+tap OCT+
+release FX
+wait 60
+expect key 2
+expect gridsent 6
+# a part of its own: its screen, swept in
+tap ENV
+wait 60
+expect sel 1
+expect gridsent 7
+wait 300
+expect gridsent 7

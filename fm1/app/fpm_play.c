@@ -21,6 +21,7 @@ static const uint8_t SC_IV[FPP_SCALES][12] = { { 0, 2, 4, 5, 7, 9, 11 }, { 0, 2,
 static float SR = 44100.0f;
 static uint32_t now;                                 /* frames since the start; it goes round, only differences count */
 static int mode_now, sel, fxbtn, fx_used;
+static int fx_layer, fx_layer_used;                  /* 1.4: the pad's side button held (PE_SIDE_HOLD): its squares are the effects */
 static uint32_t fx_t0;
 static int lay_now = LY_KEY, lay5 = LY_KEY, follow_off, grid_prev, mpe_prev;
 static float bend_learned = 48.0f;
@@ -279,6 +280,7 @@ static void keyb_note(int ch, int note, int down, float vel)
 typedef struct { float bend, press; int cc74, origin; uint8_t fb, fp, fs, rpn_m, rpn_l; int nheld; float ph[8]; uint32_t pt[8]; int pn; } mchan;
 static mchan MC[16];
 static uint8_t sfx_note[16][128];                    /* SHAPE FX: the effect a held pad punches (+1) */
+static int sfx_held(int ch) { for (int n = 0; n < 128; n++) if (sfx_note[ch][n] && sfx_note[ch][n] != 255) return 1; return 0; }
 static int xp_ch = -1, xp_part;                      /* SHAPE: the channel whose finger shapes the keys' notes */
 static int fingers;
 /* the grid: set by hand in SETUP; with a pad FINGERPAINT set up, the part's own (a kit 4 x 4, the rest 5 x 5, as NOISE
@@ -286,6 +288,7 @@ static int fingers;
 static int layout(void)
 {
   int g = fpp_set.grid;
+  if (fx_layer) return LY_4;
   if (g >= FPG_SET && g < FPG_SET + LY_N) return g - FPG_SET;
   if (fpp_set.pad_link) return is_drums(sel) ? LY_4 : fpp_set.pad_notes ? LY_KEY : LY_ALL;
   return lay_now;
@@ -325,10 +328,10 @@ static void surf_note(int ch, int note, int down, float vel)
     if (!sfx_note[ch][note] && ct_find(SRC_MPE, ch, note) < 0) { m->nheld++; fingers++; }
     m->origin = m->fs ? m->cc74 : -1;
     tm[TM_STRIKE] = vel; tm[TM_PRESS] = m->fp ? m->press : 0; tm[TM_GLIDE] = m->fb ? m->bend : 0; tm[TM_SLIDE] = slide_of(m);
-    if (mode_now == FPM_SHAPEFX) {                       /* the pad's squares, from the bottom left: the effects in their order */
+    if (mode_now == FPM_SHAPEFX || fx_layer) {           /* the pad's squares, from the bottom left: the effects in their order */
       int i = surf_pad(note) % FP_FX;
       if (sfx_note[ch][note]) fx_hold(FS_SURF, sfx_note[ch][note] - 1, 0);
-      sfx_note[ch][note] = (uint8_t)(i + 1); fx_hold(FS_SURF, i, 1);
+      sfx_note[ch][note] = (uint8_t)(i + 1); fx_hold(FS_SURF, i, 1); fx_layer_used |= fx_layer;
       fp_fx_live = fx_live_of(m->fp ? m->press : 0.0f);
       return;
     }
@@ -371,7 +374,7 @@ static void surf_note(int ch, int note, int down, float vel)
 static void surf_expr(int ch, int k, float v)        /* k: 0 glide (semitones), 1 press 0..1, 2 slide -1..1 */
 {
   if (MC[ch].nheld > 0) fpp_st.tm[k == 0 ? TM_GLIDE : k == 1 ? TM_PRESS : TM_SLIDE] = v;
-  if (mode_now == FPM_SHAPEFX) { if (k == 1 && fx_src[FS_SURF]) fp_fx_live = fx_live_of(v); return; }
+  if (mode_now == FPM_SHAPEFX || (fx_layer && sfx_held(ch))) { if (k == 1 && fx_src[FS_SURF]) fp_fx_live = fx_live_of(v); return; }
   if (mode_now == FPM_SHAPE) { if (ch == xp_ch) fp_send_audio(C_GLOBAL, xp_part, k, 0, v, 0); return; }
   for (int s = 0; s < FP_TOUCH; s++) if (CT[s].on && !CT[s].sus && CT[s].src == SRC_MPE && CT[s].ch == ch) fp_send_audio(C_BEND + k, s, 0, 0, v, 0);
 }
@@ -633,6 +636,7 @@ void fpp_init(float sr)
 void fpp_block(int frames)
 {
   now += (uint32_t)frames;
+  fpp_st.sel = sel; fpp_st.fx_layer = fx_layer;
   int m = fpp_set.mode;
   if (m < 0 || m >= FPM_MODES) m = FPM_DUO;
   if (m != mode_now) { release_all(0); mode_now = m; fpp_st.fingers = 0; }
@@ -653,6 +657,16 @@ void fpp_block(int frames)
     else if (ev == PE_LINK_LOST) { link_lost(); fpp_st.fingers = 0; }
     else if (ev == PE_FX_USED) fx_used = 1;
     else if (ev == PE_SIDE) { select_part((sel + 1) & (FP_PARTS - 1)); say(SAY_SIDE, sel); }
+    else if (ev == PE_SIDE_HOLD && a) { if (!fx_layer) { fx_layer = 1; fx_layer_used = 0; } }   /* (notes held ring on) */
+    else if (ev == PE_SIDE_HOLD && fx_layer) {
+      fx_layer = 0;
+      if (mode_now != FPM_SHAPEFX) {                     /* the effects the squares held let go */
+        for (int c = 0; c < 16; c++) for (int n = 0; n < 128; n++)
+          if (sfx_note[c][n] && sfx_note[c][n] != 255) { fx_hold(FS_SURF, sfx_note[c][n] - 1, 0); sfx_note[c][n] = 0; }
+        if (!fx_src[FS_SURF]) fp_fx_live = -1.0f;
+      }
+      if (b < 300 && !fx_layer_used) { select_part((sel + 1) & (FP_PARTS - 1)); say(SAY_SIDE, sel); }
+    }
     else if (ev == PE_SUSTAIN) { sustain_set(a); say(SAY_SUSTAIN, a); }
   }
   pqr = w;

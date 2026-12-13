@@ -1,0 +1,129 @@
+# FINGERPAINT FM-1 in the host simulator (1.4): SAVE held keeps the loops through a power-off. Two parts with layers,
+# kept while they play (they stop for the writing and play on), back after a restart, stopped, and PLAY plays them.
+# A second keep goes to the other copy; one with nothing recorded forgets the loops.
+wait 700
+master 4096
+expect kept -1
+expect back 0
+# part 3: a take of two notes, then a layer
+tap LFO
+expect sel 2
+tap REC
+wait 30
+tapkey 7
+wait 300
+tapkey 11
+wait 300
+tap REC
+wait 30
+expect state2 2
+expect running 1
+tap REC
+wait 30
+tapkey 14
+wait 900
+tap REC
+wait 30
+expect takes2 2
+# part 1: a take of its own, over the loop
+tap SEL
+expect sel 0
+tap REC
+wait 30
+tapkey 4
+wait 500
+tap REC
+wait 1400
+expect state0 2
+expect takes0 1
+# a tap of SAVE: the settings alone
+tap SAVE
+wait 50
+expect kept -1
+expect dirty 0
+# the loops from their top, as they are now (back.wav, after the restart, is the same)
+tap PLAY
+wait 30
+tap PLAY
+wait 5
+wav before.wav
+wait 2500
+wavstop
+# SAVE held: the loops too, and they play on
+press SAVE
+wait 700
+expect keeprc 0
+expect kept >100
+expect keepseq 1
+expect keepsame 1
+release SAVE
+wait 50
+expect running 1
+shot kept.png
+expect looplen >20000
+expect events2 >5
+expect events0 >1
+# a restart (the flash kept, the RAM forgotten): the loops are back, stopped
+reboot
+wait 700
+expect back 1
+expect running 0
+expect state2 2
+expect takes2 2
+expect events2 >5
+expect state0 2
+expect takes0 1
+expect events0 >1
+expect looplen >20000
+expect keepsame 1
+shot back.png
+# PLAY plays them: part 3's notes sound
+peakreset
+tap PLAY
+wait 5
+expect running 1
+wav back.wav
+wait 2500
+wavstop
+expect peak_db_min -40
+# a layer more, kept again: the other copy, one number on
+tap LFO
+tap REC
+wait 30
+tapkey 9
+wait 900
+tap REC
+wait 30
+expect takes2 3
+press SAVE
+wait 700
+release SAVE
+wait 50
+expect keeprc 0
+expect keepseq 2
+reboot
+wait 700
+expect back 1
+expect takes2 3
+expect keepsame 1
+# FX + PLAY twice clears everything; SAVE held with nothing recorded forgets the kept loops
+press FX
+wait 20
+tap PLAY
+wait 20
+tap PLAY
+release FX
+wait 50
+expect looplen 0
+press SAVE
+wait 700
+release SAVE
+wait 50
+expect keeprc 0
+expect keepseq 3
+reboot
+wait 700
+expect back 0
+expect looplen 0
+expect state2 0
+expect cuts 0

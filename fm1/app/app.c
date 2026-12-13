@@ -11,6 +11,8 @@
 #include "fpm_engine.h"
 #include "fpm_play.h"
 #include "fpm_pad.h"
+#include "fpm_grid.h"
+#include "spk_voice.h"                 /* the built-in speaker's voice (PIKOVIBE's, measured on an FM-1) */
 
 /* ---------------------------------------------------------------- settings --- */
 #define FA_MAGIC 0x46504133u             /* the settings record; another magic loads the defaults */
@@ -34,6 +36,12 @@ typedef struct {
 } fa_set_t;
 static fa_set_t fa_set;
 static uint8_t fa_dirty;                 /* changed since the last save: SAVE is lit */
+static uint8_t fa_here;                  /* a pad: linked (Bluetooth, USB) or heard on MIDI IN since the last link went */
+static uint8_t fa_mode;                  /* the way to play now: the saved one, or DUO while no pad is here and the saved
+                                            one needs the pad (PAINT, SHAPE, SHAPE FX) */
+static int fa_mode_for(int m) { return fa_here || m == FPM_DUO || m == FPM_FIELD ? m : FPM_DUO; }
+static volatile uint8_t fa_tick_on;      /* the tick reads (app_ui_init: once the keys' readings are set up; not while the
+                                            loops are written to the flash) */
 
 enum { FA_PG_MAIN, FA_PG_LINK, FA_PG_SETUP, FA_PG_N, FA_PG_CHECK = FA_PG_N };   /* (PAD CHECK: HOME held) */
 enum { FA_KP_PLAY, FA_KP_SOUND, FA_KP_MOTION, FA_KP_MIX, FA_KP_FX, FA_KP_DICE, FA_KP_N };
@@ -60,6 +68,8 @@ static struct {
     uint32_t side_n;                     /* the pad's side button presses passed on to the player */
     uint32_t home_t, arp_t;              /* when HOME, ARP went down (0: not held) */
     uint8_t home_long, arp_long;         /* held long enough: PAD CHECK opened, SUSTAIN on */
+    uint32_t save_t;                     /* when SAVE went down (0: not held) */
+    uint8_t save_long;                   /* held long enough: the loops are kept too */
     uint32_t h_head, h_pad, h_knob, h_sta, h_stb, h_tile[FP_PARTS], h_row[FA_ROWS];   /* what each strip shows */
 } fa_ui;
 
@@ -128,6 +138,16 @@ static float fa_l[APP_BLOCK], fa_r[APP_BLOCK];
 static float fa_gain;                    /* glides to MASTER: no step at a block's edge */
 static uint8_t fa_two;                   /* the second core runs */
 static volatile uint32_t fa_over_n;      /* blocks that took too long */
+static volatile uint8_t fa_speaker;      /* nothing in the headphone jack: the built-in speaker plays, and it plays the left
+                                            channel only (measured 12-10: PAN R50 silent, PAN C as loud as L50), so the
+                                            render goes out as one channel, both sides the same (the USB recording too) */
+static float fa_fold;                    /* that fold, glided: 0 stereo .. 0.5 mono */
+static spk_voice_t fa_sv;                /* the speaker's voice (spk_voice.h): the jack empty and no computer recording. What
+                                            the speaker can't play (under 270 Hz) out, half its 590 Hz bump, +7 dB, and a
+                                            limiter that only acts near the top of MASTER */
+static float fa_sv_buf[APP_BLOCK];
+static uint8_t fa_sv_on;                 /* fa_sv runs (else it starts afresh: its state would be stale) */
+static float fa_vmix;                    /* the voice's share, glided 0..1 */
 
 static void fa_job(uint32_t arg)         /* the second core's share: five voices, into a bus of their own */
 {
@@ -178,8 +198,8 @@ static void fa_sx_in(uint32_t pkt, uint32_t cin)
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 {
     uint32_t pkt, i;
-    int port, on2;
-    float gain = (float)master_q12 * (8300000.0f / 4096.0f);
+    int port, on2, spk = fa_speaker, sv;
+    float gain = (float)master_q12 * (8300000.0f / 4096.0f), gm;
     if (n > APP_BLOCK)
         n = APP_BLOCK;
     fpp_block((int)n);                               /* the panel's events, the settings, the held buttons */
@@ -202,11 +222,38 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     if (!on2 || plat_cpu2_wait() != 0)
         fa_job(0);                                   /* one core: its share here */
     fp_block_end(fa_l, fa_r);
+    sv = spk && !plat_usb_audio_rec();               /* a computer records the USB audio before MASTER and the speaker: it
+                                                        gets the sound as it is (folded, with the jack empty) */
+    if (sv || fa_vmix > 0.0005f) {
+        if (!fa_sv_on) {
+            spk_voice_init(&fa_sv);
+            fa_sv_on = 1;
+        }
+        gm = gain > fa_gain ? gain : fa_gain;        /* MASTER as it is or where it glides to, the louder: the voice runs
+                                                        before it, so it limits only what would clip at the output */
+        fa_sv.ceiling = gm * 16.0f > 8300000.0f ? SV_CEIL * (8300000.0f / gm) : SV_CEIL * 16.0f;
+        for (i = 0; i < n; i++)
+            fa_sv_buf[i] = 0.5f * (fa_l[i] + fa_r[i]);
+        spk_voice_block(&fa_sv, fa_sv_buf, (int)n);
+    } else {
+        fa_sv_on = 0;
+        fa_vmix = 0.0f;
+    }
     for (i = 0; i < n; i++) {
-        float l, r;
+        float l, r, d;
         fa_gain += (gain - fa_gain) * 0.004f;
-        l = fa_l[i] * fa_gain;
-        r = fa_r[i] * fa_gain;
+        fa_fold += ((spk ? 0.5f : 0.0f) - fa_fold) * 0.004f;
+        d = (fa_r[i] - fa_l[i]) * fa_fold;           /* mono: each side (l + r) / 2, so what is panned right and the echo's
+                                                        right repeats are heard on the speaker too */
+        l = fa_l[i] + d;
+        r = fa_r[i] - d;
+        if (fa_sv_on) {                              /* the voice in or out over a few ms */
+            fa_vmix += ((float)sv - fa_vmix) * 0.004f;
+            l += (fa_sv_buf[i] - l) * fa_vmix;
+            r += (fa_sv_buf[i] - r) * fa_vmix;
+        }
+        l *= fa_gain;
+        r *= fa_gain;
         lr[2 * i] = (int32_t)(l > 8388000.0f ? 8388000.0f : l < -8388000.0f ? -8388000.0f : l);
         lr[2 * i + 1] = (int32_t)(r > 8388000.0f ? 8388000.0f : r < -8388000.0f ? -8388000.0f : r);
     }
@@ -316,7 +363,9 @@ static void fa_load(void)                /* the saved settings, or the defaults 
 static void fa_apply(void)
 {
     uint32_t i;
-    fpp_set.mode = fa_set.mode;
+    fa_mode = (uint8_t)fa_mode_for(fa_set.mode);
+    fpp_set.mode = fa_mode;
+    fp_prm.slide_knob = !fa_here;                    /* (no pad: the keys do not slide, SLIDE is the slide) */
     fpp_set.keys_part = fa_set.keys_part;
     fpp_set.key_press = fa_set.key_press;
     fpp_set.octave = fa_set.octave;
@@ -373,12 +422,162 @@ static int fa_store(void)                /* 0 = saved (a save stops the sound fo
 
 int fa_ble_off(void) { return fa_set.ble_off; }
 
+/* ------------------------------------------------------------ the loops kept --- */
+/* SAVE held: the settings, and every part's loops (fpm_engine.h fp_keep_*: their layers, laps, touches, DENSITY). The
+ * loops go to the flash's data area as two copies, A and B, and the newer whole one counts: its header (the size, a
+ * CRC-32 of the bytes, a number one higher each time) is written last, after the bytes were read back and checked, so
+ * a power cut while one is written leaves the one before. Their own place: above FMLOOP's song (0x97000..0xB2FFF, so
+ * a unit that has had both keeps both) and below the store's objects (OBJ_PANEL at 0xDC000). The loops stop while
+ * they are written (an erase silences the sound for 8-17 ms) and play on after. At power-on they come back, stopped:
+ * PLAY plays them. SAVE held with nothing recorded keeps nothing: the loops kept before are forgotten */
+#define FA_KEEP_A 0xB3000u
+#define FA_KEEP_B 0xC7000u
+#define FA_KEEP_N 0x14000u                       /* a copy: 20 sectors, 80 KiB (the loops' memory is 77 KB at most) */
+#define FA_KEEP_HEAD 32u                         /* the header's room before the bytes */
+#define FA_KEEP_MAGIC 0x4B4C5046u                /* "FPLK" */
+#define FA_KEEP_HOLD 600u                        /* ms SAVE is held for the loops */
+typedef struct {
+    uint32_t magic, seq, len, crc, hcrc;         /* hcrc: of the four before it */
+} fa_keep_t;
+static struct {
+    uint8_t step, was;                           /* 1: the loops asked to stop, kept when they have; they played */
+    uint8_t back;                                /* the loops came back at power-on: said once the screen is up */
+    uint32_t t, last;                            /* when it was asked; the last result (0 kept, else the error) */
+} fa_kp;
+
+static uint32_t fa_crc(uint32_t c, const uint8_t *p, uint32_t n)   /* zlib's CRC-32 (chains: fa_crc(fa_crc(0, a), b)) */
+{
+    uint32_t k;
+    c = ~c;
+    while (n--) {
+        c ^= *p++;
+        for (k = 0; k < 8u; k++)
+            c = (c >> 1) ^ (0xEDB88320u & (0u - (c & 1u)));
+    }
+    return ~c;
+}
+
+static const fa_keep_t *fa_keep_whole(uint32_t base)     /* the copy at base: its header when it is whole, else 0 */
+{
+    const fa_keep_t *h = (const fa_keep_t *)(const void *)plat_data(base);
+    const uint8_t *d = plat_data(base + FA_KEEP_HEAD);
+    if (!h || !d || h->magic != FA_KEEP_MAGIC || h->len > FA_KEEP_N - FA_KEEP_HEAD ||
+        h->hcrc != fa_crc(0, (const uint8_t *)h, 16u) || fa_crc(0, d, h->len) != h->crc)
+        return 0;
+    return h;
+}
+
+static uint32_t fa_keep_now(const fa_keep_t **hp)        /* the newer whole copy: where it is (0: none) */
+{
+    const fa_keep_t *a = fa_keep_whole(FA_KEEP_A), *b = fa_keep_whole(FA_KEEP_B);
+    if (a && (!b || (int32_t)(a->seq - b->seq) > 0)) {
+        *hp = a;
+        return FA_KEEP_A;
+    }
+    *hp = b;
+    return b ? FA_KEEP_B : 0u;
+}
+
+static int fa_keep_write(void)           /* the loops into the older copy: 0 = kept, 1 = they changed meanwhile, 2 = the
+                                          * flash refused, 3 = too big (main loop, the loops stopped) */
+{
+    static uint8_t buf[256];             /* (a page of the flash at a time) */
+    const fa_keep_t *h;
+    fa_keep_t nh;
+    uint32_t cur = fa_keep_now(&h), at = cur == FA_KEEP_A ? FA_KEEP_B : FA_KEEP_A, end = at, off, crc = 0, lk;
+    uint32_t seq = cur ? h->seq + 1u : 1u;
+    int size, n;
+    lk = plat_lock();
+    size = fp_keep_size();
+    plat_unlock(lk);
+    if (size <= 0 || (uint32_t)size > FA_KEEP_N - FA_KEEP_HEAD)
+        return 3;
+    for (off = 0; off < (uint32_t)size; off += (uint32_t)n) {
+        lk = plat_lock();                /* (the audio interrupt owns the loops: a page of them at a time, it waits) */
+        n = fp_keep_read(off, buf, (int)sizeof buf);
+        plat_unlock(lk);
+        if (n <= 0 || off + (uint32_t)n > (uint32_t)size)
+            return 1;
+        while (end < at + FA_KEEP_HEAD + off + (uint32_t)n) {    /* the sectors erased as the bytes reach them */
+            if (plat_data_erase(end))
+                return 2;
+            end += 0x1000u;
+        }
+        if (plat_data_write(at + FA_KEEP_HEAD + off, buf, (uint32_t)n))
+            return 2;
+        crc = fa_crc(crc, buf, (uint32_t)n);
+    }
+    lk = plat_lock();
+    n = fp_keep_size();
+    plat_unlock(lk);
+    if (n != size)
+        return 1;
+    if (!plat_data(at + FA_KEEP_HEAD) || fa_crc(0, plat_data(at + FA_KEEP_HEAD), (uint32_t)size) != crc)
+        return 2;                        /* (read back: what the flash holds) */
+    nh.magic = FA_KEEP_MAGIC;
+    nh.seq = seq;
+    nh.len = (uint32_t)size;
+    nh.crc = crc;
+    nh.hcrc = fa_crc(0, (const uint8_t *)&nh, 16u);
+    if (plat_data_write(at, &nh, sizeof nh) || !fa_keep_whole(at))
+        return 2;
+    return 0;
+}
+
+static void fa_keep_ask(uint32_t now)    /* SAVE held: the loops stop, and are kept at the next frame that finds them stopped */
+{
+    if (fa_kp.step)
+        return;
+    fa_kp.step = 1;
+    fa_kp.t = now;
+    fa_kp.was = fp_st.running && fp_st.master_len > 0;
+    fp_send(C_STOP, 0, 0, 0, 0.0f, 0.0f);   /* (what is being recorded closes: kept too) */
+    app_say("KEEPING", "THE LOOPS");
+}
+
+static void fa_keep_tick(uint32_t now)
+{
+    int rc, st;
+    if (!fa_kp.step || (fp_st.running && now - fa_kp.t < 500u))
+        return;
+    fa_kp.step = 0;
+    if (fp_st.running) {                 /* (PLAY again before they stopped: not now) */
+        app_say("LOOPS NOT KEPT", "THEY PLAY");
+        return;
+    }
+    fa_tick_on = 0;                      /* (nothing starts a layer while they are written: the keys wait) */
+    st = fa_store();
+    rc = fa_keep_write();
+    fa_tick_on = 1;
+    fa_kp.last = (uint32_t)rc;
+    if (fa_kp.was)
+        fp_send(C_PLAY, 0, 0, 0, 0.0f, 0.0f);
+    if (rc == 0 && st == 0)
+        app_say(fp_st.master_len > 0 ? "LOOPS KEPT" : "NO LOOPS KEPT", fp_st.master_len > 0 ? "+ SETTINGS" : "SETTINGS SAVED");
+    else
+        app_say("KEEP FAILED", rc == 3 ? "TOO BIG" : rc == 1 ? "TRY AGAIN" : "FLASH");
+}
+
+static void fa_keep_load(void)           /* power-on: the newer whole copy's loops, stopped */
+{
+    const fa_keep_t *h;
+    uint32_t at = fa_keep_now(&h), lk;
+    int ok;
+    if (!at)
+        return;
+    lk = plat_lock();
+    ok = fp_keep_load(plat_data(at + FA_KEEP_HEAD), (int)h->len);
+    plat_unlock(lk);
+    fa_kp.back = (uint8_t)(ok && fp_keep_size() > 16);
+}
+
 void app_init(void)
 {
     fp_engine_init(44100.0f);
     fa_load();
     fa_apply();
     fpp_init(44100.0f);
+    fa_keep_load();                                  /* the loops kept with SAVE held, stopped */
     if (plat_cpu2_set(1) == 0)
         fa_two = 1;                                  /* else one core does it all */
 }
@@ -433,11 +632,19 @@ static void fa_speak(uint32_t now)
         fa_ts(&t, APP_NAME ". ");
         fa_ts(&t, fa_ui.page == FA_PG_LINK ? "PAD LINK. " : fa_ui.page == FA_PG_SETUP ? "SETUP. " : fa_ui.page == FA_PG_CHECK ? "PAD CHECK. " : "");
         fa_ts(&t, "WAY TO PLAY ");
-        fa_ts(&t, FPP_MODE_NAME[fa_set.mode]);
+        fa_ts(&t, FPP_MODE_NAME[fa_mode]);
         fa_ts(&t, ". ");
         fa_part_text(&t, sel);
         fa_ts(&t, " ");
         fa_ts(&t, fp_sound_name(fa_set.part[sel].sound));
+        if (fp_voice_limit < FP_VOICES) {            /* (what the bottom line shows: voices shed, and on SETUP the load) */
+            fa_ts(&t, ". MAX ");
+            fa_ti(&t, fp_voice_limit);
+        }
+        if (fa_ui.page == FA_PG_SETUP) {
+            fa_ts(&t, ". CPU ");
+            fa_ti(&t, (int32_t)plat_cpu_pct());
+        }
         ann_say(t.t, 0, ANN_NOW);
     }
     ann_tick(now);
@@ -558,6 +765,96 @@ static void fa_sysex_send(const uint8_t *m, int n, uint32_t to)     /* F0 .. F7 
     }
 }
 
+/* 1.4: FINGERPAINT GRID, our own program, in the pad's memory (fpm_grid.c), the way NOISE drove the pad: each part its
+ * own screen (a kit's pads each a colour, a melodic part in its colour with the root lit), a sweep across when the part
+ * changes, and the side button the player's (PE_SIDE_HOLD): held, the pad is the sixteen effects. As the VIBE edition. */
+static const uint32_t FA_PCOL[FP_PARTS] = { 0xFF4FA3, 0x35D0FF, 0xFFD23F, 0x5BE37A };
+static const uint32_t FA_FXCOL[4] = { 0x35D0FF, 0xFF9838, 0xFF4FA3, 0xA98BFF };   /* the effects, four to a colour */
+static uint32_t fa_grid_key = 0xFFFFFFFFu, fa_grid_h, fa_grid_down, fa_grid_up, fa_grid_n;   /* (n: screens sent) */
+static int fa_grid_feel = -1;
+static uint32_t fa_mix(uint32_t a, uint32_t b, int t256)
+{
+    uint32_t o = 0;
+    int s;
+    for (s = 0; s < 24; s += 8)
+        o |= ((((a >> s) & 255u) * (uint32_t)(256 - t256) + ((b >> s) & 255u) * (uint32_t)t256) >> 8) << s;
+    return o;
+}
+static int fa_grid_pad(int sq, int g) { return (g - 1 - sq / g) * g + sq % g; }   /* a square (bottom left 0) -> the pad's own number */
+static void fa_grid(uint32_t now)
+{
+    static const uint32_t KIT[4] = { 0, 0x4FA6F3, 0xFB8A4D, 0xCC55DE };
+    static const int8_t CURVE[3] = { 3, 1, 0 }, FLOOR[3] = { 25, 10, 0 }, GLOWF[3] = { 40, 25, 15 };
+    uint32_t w[25], key, pc, h;
+    int i, n, g, sel, fx, drums, sweep, was_fx, was_sel, f;
+    if (fgrid.state != FGRID_ON) {
+        fa_grid_key = 0xFFFFFFFFu;
+        fa_grid_feel = -1;
+        return;
+    }
+    if (fgrid.down_n != fa_grid_down) {                  /* the side button: down, and up with how long it was held */
+        fa_grid_down = fgrid.down_n;
+        fa_post(PE_SIDE_HOLD, 1, 0);
+    }
+    if (fgrid.up_n != fa_grid_up) {
+        fa_grid_up = fgrid.up_n;
+        fa_post(PE_SIDE_HOLD, 0, (int)(now - fgrid.t_down));
+    }
+    f = fa_set.feel > 2u ? 2 : (int)fa_set.feel;         /* PAD FEEL: SOFT bends light touches up most, glows under the lightest */
+    if (f != fa_grid_feel) {
+        fa_grid_feel = f;
+        fgrid_touch(CURVE[f], FLOOR[f], 64, GLOWF[f]);
+    }
+    sel = (int)fpp_st.sel & (FP_PARTS - 1);
+    fx = fpp_st.fx_layer != 0;
+    drums = fp_sound_is_drums(fp_prm.part[sel].sound);
+    g = fpp_grid_n();
+    key = (uint32_t)fx << 20 | (uint32_t)sel << 16 | (uint32_t)(fp_prm.part[sel].sound & 0xFFF) << 4 | (uint32_t)g;
+    /* the screen, worked out every pass and sent when it differs: a KEY, a SCALE or a layout that moves the notes
+       changes the colours without changing the part, the sound or the grid's size (the key above then says which way
+       to sweep: none, the colours change where they are) */
+    pc = FA_PCOL[sel];
+    for (i = 0; i < 25; i++)
+        w[i] = 0;
+    if (fx) {
+        n = 16;
+        for (i = 0; i < 16; i++)
+            w[fa_grid_pad(i, 4)] = FGRID_OWN | FGRID_LOOK(FGRID_SOLID) | FA_FXCOL[i >> 2];
+    } else if (drums) {
+        n = g * g;
+        for (i = 0; i < n; i++) {
+            uint32_t c = i % g == 0 ? pc : KIT[(i % g) & 3];
+            if (i / g == g - 1 && g > 1)
+                c = fa_mix(c, 0xFFFFFFu, 90);
+            w[fa_grid_pad(i, g)] = FGRID_OWN | c;
+        }
+    } else {                             /* melodic, as NOISE: a two-colour gradient by the note's place in the octave, the
+                                            root white, the notes outside the scale a dim slate */
+        uint32_t c2 = FA_PCOL[(sel + 1) & (FP_PARTS - 1)];
+        n = g * g;
+        for (i = 0; i < n; i++) {
+            int nt = fpp_grid_note(sel, i % g, i / g), pcl = ((nt - (int)fa_set.key) % 12 + 12) % 12;
+            w[fa_grid_pad(i, g)] = FGRID_OWN | (fpp_is_root(nt) ? 0xFFFFFFu : fpp_in_scale(nt) ? fa_mix(pc, c2, pcl * 256 / 12) : 0x373744u);
+        }
+    }
+    h = 2166136261u;
+    for (i = 0; i < n; i++)
+        h = (h ^ w[i]) * 16777619u;
+    if (key == fa_grid_key && h == fa_grid_h)
+        return;
+    was_fx = (int)(fa_grid_key >> 20) & 1;
+    was_sel = (int)(fa_grid_key >> 16) & 15;
+    sweep = fa_grid_key == 0xFFFFFFFFu ? FGRID_DOWN : fx && !was_fx ? FGRID_UP
+          : sel != was_sel ? (sel == ((was_sel + 1) & (FP_PARTS - 1)) ? FGRID_RIGHT : FGRID_LEFT)
+          : !fx && was_fx ? FGRID_DOWN : FGRID_NONE;
+    fa_grid_key = key;
+    fa_grid_h = h;
+    fa_grid_n++;
+    if (!fx && !drums)
+        fgrid_colours(0xFFFFFFu, pc, 0x373744u);
+    fgrid_screen(w, n, sweep);
+}
+
 static void fa_pad(uint32_t now)
 {
     static const int8_t BEND[6] = {48, 2, 12, 24, 48, 96};
@@ -569,12 +866,19 @@ static void fa_pad(uint32_t now)
     else if (plat_usb_host_state() == USBH_CONNECTED)
         to = TO_USB;
     if (to != fa_pad_to) {               /* linked, gone, or moved from one way in to the other */
-        if (fa_pad_to)
+        if (fa_pad_to) {
             fpad_link(0, now);
+            fgrid_link(0, now);
+            if (fpp_st.fx_layer)
+                fa_post(PE_SIDE_HOLD, 0, 1000);          /* (gone with the button down: the effects let go) */
+        }
         fa_pad_set = 0;
         fa_pad_to = to;
-        if (to)
+        fpad_hook = fgrid_hook;
+        if (to) {
             fpad_link(1, now);
+            fgrid_link(1, now);
+        }
     }
     while (fa_sx_r != fa_sx_w) {         /* what the pad said */
         uint32_t r = fa_sx_r % FA_SX_N;
@@ -596,17 +900,27 @@ static void fa_pad(uint32_t now)
     fpad_want(FPAD_SLIDE_MODE, fa_set.slide_abs ? 0 : 2);   /* FROM THE MIDDLE: where the finger is; else from the touch */
     fpad_want(FPAD_MPE, fa_set.mpe == 2u ? 2 : 1);          /* (MPE OFF: the pad in single-channel mode, as asked) */
     fpad_feel(fa_set.feel);
-    if (plat_midi_out_room(to) >= 8u) {  /* (a setting is six packets: one at a time, when they all fit) */
-        uint8_t m[24];
-        int n = fpad_next(now, m);
-        if (n > 0)
-            fa_sysex_send(m, n, to);
+    {
+        uint32_t room = plat_midi_out_room(to);
+        if (room >= 8u) {                /* (a setting is six packets: one at a time, when they all fit) */
+            uint8_t m[256];
+            int n = fpad_next(now, m);
+            if (!n && room >= 34u) {     /* FINGERPAINT GRID's packets: up to 96 bytes (32 packets), what the queue has room for */
+                int cap = (int)(room - 2u) * 3;
+                n = fgrid_next(now, m, cap > 96 ? 96 : cap);
+            }
+            if (n > 0)
+                fa_sysex_send(m, n, to);
+        }
     }
     set = fpad.answers == FPAD_ASK_YES || fpad.answers == FPAD_ASK_API;
     fa_pad_set = set && fa_set.mpe != 2u;            /* (MPE OFF: the pad is read as a keyboard, as asked) */
     fpp_set.pad_link = set;
     fpp_set.slide_rel = set && fpad.got[FPAD_SLIDE_MODE] == 2;
-    if (fpad.side_n != fa_ui.side_n) {   /* the side button: the next part (the player says which) */
+    fa_grid(now);
+    if (fgrid.state == FGRID_ON)         /* (FINGERPAINT GRID: the side button goes as PE_SIDE_HOLD, fa_grid) */
+        fa_ui.side_n = fpad.side_n;
+    else if (fpad.side_n != fa_ui.side_n) {   /* the side button (ROLI's own program): the next part (the player says which) */
         fa_ui.side_n = fpad.side_n;
         fa_post(PE_SIDE, 0, 0);
     }
@@ -680,7 +994,10 @@ static void fa_item(int it, int32_t d, fa_txt *o)
     fa_t0(o);
     switch (it) {
     case FA_S_MODE:
-        fa_ts(o, FPP_MODE_NAME[fa_step(&fa_set.mode, d, FPM_MODES - 1)]);
+        v = fa_step(&fa_set.mode, d, FPM_MODES - 1);
+        fa_ts(o, FPP_MODE_NAME[v]);
+        if (fa_mode_for(v) != v)                     /* (kept for when a pad links; DUO meanwhile) */
+            fa_ts(o, " (NEEDS A PAD)");
         break;
     case FA_S_KEYS:
         fa_ts(o, KEYS[fa_step(&fa_set.keys_part, d, FP_PARTS)]);
@@ -814,6 +1131,14 @@ static int32_t fa_knob_max(int page, int i)          /* a knob runs 0..100, but 
 static void fa_knob_text(fa_txt *o, int page, int i, uint32_t v)
 {
     fa_t0(o);
+    if (!fa_here && page == FA_KP_PLAY && i == 3) {  /* SLIDE with no pad: the slide itself, from the middle */
+        fa_tsigned(o, (int32_t)v - 50);
+        return;
+    }
+    if (!fa_here && page == FA_KP_SOUND && i == 2) { /* BEND: how far a finger's glide bends, so a pad's */
+        fa_ts(o, "PAD");
+        return;
+    }
     if (page == FA_KP_DICE && i == 2) {              /* RATE: 1/4 .. 1/32 */
         fa_ts(o, FP_RATE_NAME[v < FP_RATES ? v : 0u]);
     } else if (page == FA_KP_DICE && i == 3) {       /* STAY BARS: 1 2 4 8 16 ALWAYS */
@@ -919,7 +1244,12 @@ static void fa_turn(int enc, int32_t e, uint32_t now)
         int i = enc - EN_K1;
         uint8_t *p = fa_knob(fa_set.kpage, i, sel, &name);
         int32_t max = fa_knob_max(fa_set.kpage, i);
-        int32_t v = clamp((int32_t)*p + (max < 100 ? e : e * (e > 2 || e < -2 ? 4 : 2)), 0, max);
+        int32_t v;
+        if (!fa_here && fa_set.kpage == FA_KP_SOUND && i == 2) {    /* (the keys do not glide) */
+            app_say("BEND", "NEEDS A PAD");
+            return;
+        }
+        v = clamp((int32_t)*p + (max < 100 ? e : e * (e > 2 || e < -2 ? 4 : 2)), 0, max);
         if (v != (int32_t)*p) {
             *p = (uint8_t)v;
             fa_dirty = 1;
@@ -1032,7 +1362,6 @@ static void fa_leds(uint32_t btn, uint32_t keys, uint32_t now)
  * loop: on the FM-1 a frame of the screen takes up to ~77 ms and the main loop stalls 26 ms a second without USB, so
  * a note, or the REC press that sets a loop's length, read there came late by that much, each time by another
  * amount. The buttons before the keys: FX then a key a moment later is FX's key, as it was played */
-static volatile uint8_t fa_tick_on;      /* the tick reads (app_ui_init: once the keys' readings are set up) */
 static uint32_t fa_tick_btn;             /* the player's buttons held at the last tick */
 #define FA_TICK_BTNS (1u << B_FX | 1u << B_SEL | 1u << B_ENV | 1u << B_LFO | 1u << B_EDIT | 1u << B_REC | 1u << B_PLAY \
                       | 1u << B_SEQ)
@@ -1098,10 +1427,13 @@ static void fa_input(uint32_t now)
             } else if (fa_ui.arp_long) {
                 fa_post(PE_SUSTAIN, 0, 0);
             } else if (fa_ui.arp_t) {
-                fa_set.mode = (uint8_t)((fa_set.mode + 1u) % FPM_MODES);
+                if (fa_here)
+                    fa_set.mode = (uint8_t)((fa_set.mode + 1u) % FPM_MODES);
+                else                                 /* no pad: the two ways the keys play alone */
+                    fa_set.mode = fa_mode == FPM_DUO ? FPM_FIELD : FPM_DUO;
                 fa_dirty = 1;
                 fa_apply();
-                app_say("WAY TO PLAY", FPP_MODE_NAME[fa_set.mode]);
+                app_say("WAY TO PLAY", FPP_MODE_NAME[fa_mode]);
             }
             if (!down)
                 fa_ui.arp_t = fa_ui.arp_long = 0;
@@ -1116,17 +1448,23 @@ static void fa_input(uint32_t now)
             }
             if (!down)
                 fa_ui.home_t = fa_ui.home_long = 0;
+        } else if (k == B_SAVE) {                    /* tapped: the settings. Held: the loops too (fa_keep_ask). LINK: link */
+            if (down && fa_ui.page == FA_PG_LINK)
+                fa_link_save();
+            else if (down)
+                fa_ui.save_t = now | 1u;
+            else if (fa_ui.save_t && !fa_ui.save_long) {
+                if (fa_store() == 0)
+                    app_say("SAVED", "HOLD: + LOOPS");
+                else
+                    app_say("SAVE", "FAILED");
+            }
+            if (!down)
+                fa_ui.save_t = fa_ui.save_long = 0;
         } else if (!down) {
             continue;
         } else if (k == B_GLO) {
             fa_page((fa_ui.page + 1) % FA_PG_N);
-        } else if (k == B_SAVE) {
-            if (fa_ui.page == FA_PG_LINK)
-                fa_link_save();
-            else if (fa_store() == 0)
-                app_say("SAVED", "");
-            else
-                app_say("SAVE", "FAILED");
         } else if (k == B_OCTDN) {
             fa_octave(-1, btn);
         } else if (k == B_OCTUP) {
@@ -1136,6 +1474,10 @@ static void fa_input(uint32_t now)
     if (fa_ui.arp_t && !fa_ui.arp_long && (int32_t)(now - fa_ui.arp_t) >= 250) {   /* ARP held: what lets go rings on (signed: the mark is now | 1) */
         fa_ui.arp_long = 1;
         fa_post(PE_SUSTAIN, 1, 0);
+    }
+    if (fa_ui.save_t && !fa_ui.save_long && (int32_t)(now - fa_ui.save_t) >= (int32_t)FA_KEEP_HOLD) {   /* SAVE held */
+        fa_ui.save_long = 1;
+        fa_keep_ask(now);
     }
     if (fa_ui.home_t && !fa_ui.home_long && (int32_t)(now - fa_ui.home_t) >= 600) {   /* HOME held: what the pad sends, as it sends it */
         fa_ui.home_long = 1;
@@ -1221,7 +1563,7 @@ static int fa_paint_step(void)
  * for every sounding note – as big as it is pressed, moved by its glide, in its part's colour */
 static void fa_pad_scene(void)
 {
-    int g = fpp_grid_n(), cs = FA_PAD / g, sel = fp_sel & 3, mode = fa_set.mode, c, r, i;
+    int g = fpp_grid_n(), cs = FA_PAD / g, sel = fp_sel & 3, mode = fa_mode, c, r, i;
     int kit = fp_sound_is_drums(fa_set.part[sel].sound);
     uint32_t mask = fp_fx_mask;
     for (r = 0; r < g; r++)
@@ -1301,12 +1643,12 @@ static void fa_draw_pad(int all)
     h = fa_h(h, (uint32_t)fpp_grid_n());
     h = fa_h(h, (uint32_t)fpp_st.layout);
     h = fa_h(h, (uint32_t)(fp_sel & 3));
-    h = fa_h(h, fa_set.mode);
+    h = fa_h(h, fa_mode);
     h = fa_h(h, fa_set.key);
     h = fa_h(h, fa_set.scale);
     h = fa_h(h, (uint32_t)(fa_set.grid_oct + 8));
     h = fa_h(h, fa_set.part[fp_sel & 3].sound);
-    h = fa_h(h, fa_set.mode == FPM_SHAPEFX ? fp_fx_mask : 0u);
+    h = fa_h(h, fa_mode == FPM_SHAPEFX ? fp_fx_mask : 0u);
     if (!all && !alive && h == fa_ui.h_pad)
         return;
     fa_ui.h_pad = alive ? 0u : h;        /* (once more when it has all faded) */
@@ -1384,6 +1726,7 @@ static void fa_draw_knobs(uint32_t now, int all)
     uint32_t h = 2166136261u, lit[4];
     h = fa_h(h, fa_set.kpage);
     h = fa_h(h, (uint32_t)sel);
+    h = fa_h(h, fa_here);
     for (i = 0; i < 4; i++) {
         const char *name;
         lit[i] = fa_ui.knob_t[i] && now - fa_ui.knob_t[i] < 700u;
@@ -1399,9 +1742,10 @@ static void fa_draw_knobs(uint32_t now, int all)
         const char *name;
         uint8_t *p = fa_knob(fa_set.kpage, i, sel, &name);
         fa_txt t;
+        int off = !fa_here && fa_set.kpage == FA_KP_SOUND && i == 2;   /* BEND with no pad: greyed */
         fa_knob_text(&t, fa_set.kpage, i, *p);
-        cv_text(6 + i * 60, 3, &FONT_XS, name, fa_set.kpage == FA_KP_MIX ? fa_col(i, 13u) : C_GRAY);
-        cv_text(6 + i * 60, 15, &FONT_B, t.t, lit[i] ? C_WHITE : C_HI);
+        cv_text(6 + i * 60, 3, &FONT_XS, name, off ? C_DIM : fa_set.kpage == FA_KP_MIX ? fa_col(i, 13u) : C_GRAY);
+        cv_text(6 + i * 60, 15, &FONT_B, t.t, off ? C_DIM : lit[i] ? C_WHITE : C_HI);
     }
     cv_blit(0, 156);
 }
@@ -1484,8 +1828,10 @@ static void fa_draw_status(uint32_t now, int all)
         fa_ti(&c, fp_voice_limit);
         fa_ts(&c, "  ");
     }
-    fa_ts(&c, "CPU ");
-    fa_ti(&c, (int32_t)cpu);
+    if (fa_ui.page == FA_PG_SETUP) {     /* the load: on SETUP, not over the playing */
+        fa_ts(&c, "CPU ");
+        fa_ti(&c, (int32_t)cpu);
+    }
     h = fa_hs(fa_hs(2166136261u, a.t), c.t);
     if (all || h != fa_ui.h_stb) {
         int linked = plat_usb_host_state() == USBH_CONNECTED || (FM1B_BLE_CENTRAL && btdev_ready()) || fa_surf(now);
@@ -1501,13 +1847,13 @@ static void fa_draw_head(uint32_t now, int all)
 {
     int msg = fa_ui.msg_until && (int32_t)(now - fa_ui.msg_until) < 0;
     uint32_t h = 2166136261u;
-    const char *m = FPP_MODE_NAME[fa_set.mode];
+    const char *m = FPP_MODE_NAME[fa_mode];
     if (!msg)
         fa_ui.msg_until = 0;
     h = fa_h(h, (uint32_t)msg);
     if (msg)
         h = fa_hs(fa_hs(h, fa_ui.msg[0]), fa_ui.msg[1]);
-    h = fa_h(h, fa_set.mode);
+    h = fa_h(h, fa_mode);
     h = fa_h(h, fa_ui.page);
     h = fa_h(h, (uint32_t)fpp_st.fx_shift);
     if (!all && h == fa_ui.h_head)
@@ -1740,16 +2086,25 @@ void app_ui_init(void)
         if (fa_set.usb_host)
             fa_usb_host(1);
         fa_hunt(plat_ms());
+        if (fa_kp.back)
+            app_say("LOOPS BACK", "PLAY PLAYS THEM");
     }
 }
 
 void app_frame(void)
 {
     uint32_t now = plat_ms();
+    fa_speaker = (uint8_t)(plat_headphones() == 0);
     fa_input(now);
     fa_link(now);
     fa_pad(now);
+    if ((uint8_t)(fa_pad_to != 0u || fa_ui.surf_t != 0u) != fa_here) {   /* a pad came or went: the way to play, SLIDE */
+        fa_here = (uint8_t)!fa_here;
+        fa_apply();
+        fa_ui.all = 1;
+    }
     fa_player_says();
+    fa_keep_tick(now);
     fa_speak(now);
     if (now - fa_ui.calm_t >= 3000u) {   /* voices shed under load come back when there is room */
         fa_ui.calm_t = now;
@@ -1764,10 +2119,24 @@ void app_frame(void)
 void app_host_reboot(void)               /* the script's "reboot": what the panel and the screen kept in RAM is forgotten */
 {
     memset(&fa_ui, 0, sizeof fa_ui);
+    fa_here = 0;
+    fa_ui.say_n = fpp_st.say_n;          /* (the player's last word is not news after a power-on) */
     fa_tick_btn = 0;
     memset(fa_pi, 0, sizeof fa_pi);
     fa_dirty = 0;
     fa_gain = 0.0f;
+    memset(&fa_kp, 0, sizeof fa_kp);
+}
+
+int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, const char *d)
+{
+    (void)a; (void)b; (void)c; (void)d;
+    if (!strcmp(cmd, "gridon")) {        /* FINGERPAINT GRID running in the linked pad, as if loaded and answering (the
+                                            upload itself is fm1/test/gridtest.c's): what FINGERPAINT shows on it */
+        fgrid.state = FGRID_ON;
+        return 1;
+    }
+    return 0;
 }
 
 int app_expect(const char *what, int *got)
@@ -1800,14 +2169,26 @@ int app_expect(const char *what, int *got)
         *got = fa_set.scale;
     else if (!strcmp(what, "grid"))
         *got = fa_set.grid;
+    else if (!strcmp(what, "gridon"))               /* FINGERPAINT GRID runs in the pad */
+        *got = fgrid.state == FGRID_ON;
+    else if (!strcmp(what, "gridsent"))             /* screens sent to it */
+        *got = (int)fa_grid_n;
     else if (!strcmp(what, "after"))
         *got = fa_set.after;
     else if (!strcmp(what, "ble_off"))
         *got = fa_set.ble_off;
     else if (!strcmp(what, "sel"))
         *got = fp_sel;
-    else if (!strcmp(what, "mode"))
+    else if (!strcmp(what, "mode"))                 /* the way to play as set (SETUP, ARP) */
         *got = fa_set.mode;
+    else if (!strcmp(what, "playmode"))             /* the way to play now (no pad: DUO for one that needs it) */
+        *got = fa_mode;
+    else if (!strcmp(what, "speaker"))              /* nothing in the jack: one channel out */
+        *got = fa_speaker;
+    else if (!strcmp(what, "voice"))                /* the speaker's voice runs */
+        *got = fa_sv_on;
+    else if (!strcmp(what, "here"))                 /* a pad is linked or has played */
+        *got = fa_here;
     else if (!strcmp(what, "page"))
         *got = fa_ui.page;
     else if (!strcmp(what, "kpage"))
@@ -1924,6 +2305,26 @@ int app_expect(const char *what, int *got)
         *got = fa_set.grid_oct;
     else if (!strcmp(what, "key"))
         *got = fa_set.key;
+    else if (!strcmp(what, "kept")) {                /* the bytes of the loops kept (-1: none) */
+        const fa_keep_t *h;
+        *got = fa_keep_now(&h) ? (int)h->len : -1;
+    } else if (!strcmp(what, "keepseq")) {
+        const fa_keep_t *h;
+        *got = fa_keep_now(&h) ? (int)h->seq : 0;
+    } else if (!strcmp(what, "keepsame")) {          /* the loops now, kept, are byte for byte the copy kept (1) */
+        const fa_keep_t *h;
+        uint8_t buf[256];
+        uint32_t off = 0, crc = 0;
+        int n, size = fp_keep_size();
+        while ((n = fp_keep_read(off, buf, (int)sizeof buf)) > 0) {
+            crc = fa_crc(crc, buf, (uint32_t)n);
+            off += (uint32_t)n;
+        }
+        *got = fa_keep_now(&h) && h->len == (uint32_t)size && off == (uint32_t)size && h->crc == crc;
+    } else if (!strcmp(what, "keeprc"))
+        *got = (int)fa_kp.last;
+    else if (!strcmp(what, "back"))
+        *got = fa_kp.back;
     else if (!strcmp(what, "cuts"))                  /* canvases asked taller than the canvas is (gfx.c): none */
         *got = (int)cv_cuts;
     else

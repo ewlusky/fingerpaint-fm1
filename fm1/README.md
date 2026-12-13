@@ -1,28 +1,101 @@
 # FINGERPAINT, FM-1 edition
 
-FINGERPAINT as a firmware of its own for the M-VAVE FM-1: the MPE synth and loop pedal runs inside the FM-1, with
-no computer and no VIBE FM. An MPE pad links to the FM-1 by Bluetooth MIDI or on its USB port, the FM-1's keys play
-too, and the two can share the work in five ways. It is a separate build from the FINGERPAINT Vibe in this repository:
-the same sounds and the same rules for the loops, cut to the FM-1's memory (8 voices at once instead of 20), and since
-1.0 with things of its own: ten sounds that live under the finger, and dice that play a part on for you ("The dice");
+FINGERPAINT as a firmware of its own for the M-VAVE FM-1: the MPE synth and loop pedal runs inside the FM-1, with no
+computer and no VIBE FM. An MPE pad links to the FM-1 by Bluetooth MIDI or on its USB port, the FM-1's keys play too,
+and the two can share the work in five ways. It is a separate build from the FINGERPAINT Vibe in this repository: the
+same sounds and the same rules for the loops, cut to the FM-1's memory (8 voices at once instead of 20), and since 1.0
+with things of its own: ten sounds that live under the finger, and dice that play a part on for you ("The dice");
 since 1.1 the glide and late vibrato of a chip-game lead (MOTION); since 1.2 a field that listens to the order you
-play in; since 1.3 it takes charge of a ROLI Lightpad ("New in 1.3").
+play in; since 1.3 it takes charge of a ROLI Lightpad ("New in 1.3"); since 1.4 it keeps your loops and has a voice
+for the FM-1's own speaker ("New in 1.4").
 
 ![FINGERPAINT on the FM-1's screen: two parts loop, two fingers play a third, an effect is held](docs/screen.png)
 
-**Status: 1.2, installed and played on a real FM-1** (7 December 2026, from a PC with the install page, 14 minutes on
-Windows: it starts, a loop records and plays, an effect punches in, PLAY stops and starts it again; nothing crashed,
-the sound timer was never more than 0.1 ms late, and the USB output was clean, no clipping and no dropouts). Its
-sound engine and player are also tested on a bench (`fm1/test/check.py`: 178 checks listen to what they play, and
-hold everything 0.9 could do to how 1.3 plays it), the whole firmware in fm1-base's host simulator (ten scripts
-press the buttons and keys and send the pad's MIDI, with a picture of the screen at every step), and its package is
-built on GitHub. Three things are still to try with a pad on the hardware: how much of the chip's time eight voices
-and the effects take, whether the pad pairs over Bluetooth, and whether it shows up on the USB port behind a powered
-hub. Installing any firmware on an FM-1 is at your own risk; the way back is under
-"Getting back".
+**Status: 1.4 is the release, installed on a real FM-1** (13 December 2026, in from FMLOOP 2.1: it starts and runs
+with no crash recorded). Its kept loops were tried there on 10 December: SAVE held, the FM-1 restarted, and the same
+loop came back. Eight held notes on each of the seven heaviest sounds kept all eight voices there (10 December, before
+the speaker's voice). 1.3 installs from and back to the other firmwares and M-VAVE's own, and 1.2 was played there for
+14 minutes on 7 December: a loop records and plays, an effect punches in, no crash, no dropouts. The speaker's new
+voice has not yet been heard on the FM-1. Its sound engine and player are also tested on a bench (`fm1/test/check.py`:
+207 checks listen to what they play), the whole firmware in fm1-base's host simulator (thirteen scripts press the
+buttons and keys and send the pad's MIDI, with a picture of the screen at every step), and its package is built on
+GitHub. Three things are still to try with the Lightpad on the hardware: whether the pad pairs over Bluetooth, whether
+it shows up on the USB port behind a powered hub, and FINGERPAINT's own program on the pad. Installing any firmware on
+an FM-1 is at your own risk; the way back is under "Getting back".
 
 It was written around the **ROLI Lightpad Block M**: the picture on the screen follows the pad's own 5 x 5 grid and its
 small 4 x 4, 2 x 2 and one-pad grids. Any MPE controller works, and so does a plain MIDI keyboard.
+
+## New in 1.4
+
+**Your loops survive a power-off.** Hold **SAVE** (more than half a second): every part's loops, with all their
+layers, are kept on the FM-1 together with the settings, and at the next power-on they are back, stopped, until PLAY
+plays them. The loops pause for the moment it takes and play on. Two copies are kept, so switching off in the middle
+of a save leaves the loops kept before. A tap of SAVE keeps the settings alone, as before; holding SAVE with nothing
+recorded forgets the kept loops. The fields are not kept (they are played again from the dice). FMLOOP's saved song
+lives elsewhere in the flash, so an FM-1 that has both keeps both. PIKOVIBE's sounds fill that part of the flash:
+installing PIKOVIBE wipes the kept loops (as it does FMLOOP's song).
+
+**With no pad linked, the keys get what they can use.** ARP steps between the two ways to play the keys manage
+alone, DUO and FIELD. A way that needs the pad (PAINT, SHAPE, SHAPE FX) can still be picked in SETUP: it says
+NEEDS A PAD and DUO plays until a pad links or plays, then it is back. SLIDE (PLAY's knob 4) is the slide itself
+from the middle, left darker, right brighter, because the keys cannot slide; with a pad it is again how much a
+finger's slide does. BEND (SOUND's knob 3) is the reach of a finger's glide, so it is greyed until a pad is there.
+
+**The built-in speaker gets everything.** It plays the left channel only (measured on Evan's FM-1), so with nothing
+in the headphone jack the FM-1 sends one channel, the same on both sides: what is panned right, and the echo's right
+repeats, are heard too. Headphones in: stereo again. A computer recording over USB with nothing in the jack gets that
+one channel as well.
+
+**A voice for the speaker.** With nothing in the jack (and no computer recording over USB) the sound is made for the
+speaker, as PIKOVIBE's is: what it cannot play (under about 270 Hz) is left out instead of using up the headroom, half
+of its bump at 590 Hz is evened out, and it plays 7 dB louder, with a limiter that acts only near the top of MASTER.
+Headphones and USB recordings get the sound as before.
+
+**The newest fm1-base** (13 Dec): a last note-off or Stop coming in through the TRS MIDI jack is no longer lost (a hung
+note), and two different firmwares installed one after the other without switching off no longer risk the FM-1
+starting in its update mode.
+
+**BOWED and DRONE as loud as the other held sounds.** They were about 5.5 LU louder than every other held sound, so a
+chord of them pressed the output's ceiling (measured on Evan's FM-1: eight notes sat flat on the ceiling). Now BOWED
+is about 2 LU over the middle of the sounds and DRONE about 1, and an eight-note chord of either has the headroom
+the other pads have. (The VIBE edition's two get the same change.)
+
+**The kits balanced.** Every drum was measured on a loudness meter, in all three kits: the CRASH was about 8 LU
+louder than the KICK, the SNARE 5 and the CLAP 8 quieter, the toms as loud as the kick. Each drum now has its place
+in the kit, as a drum machine's mix: KICK, then SNARE, CLAP and the toms a little under it, the CRASH, CONGA and OPEN
+HAT further down, RIM and COWBELL lower, the hats and SHAKER lowest. (The VIBE edition's kits get the same.)
+
+**The Lightpad's colours follow KEY and SCALE.** A KEY or SCALE change recoloured nothing until something else
+changed (the part, the sound, the grid); now the pads change colour where they are as soon as the notes under them do.
+
+**The chip's load moved to SETUP** (the bottom line of the main page shows the pad's link only, and MAX 6 when the
+chip ran out of time and plays fewer voices). A screen reader hears the load too, on SETUP.
+
+Every knob does something on every sound now. A knob audit (each knob at 0 against 1) found some that did next to
+nothing. In the middle, where they start, nothing sounds different.
+
+- **SPACE** past the middle also gives the dry basses and the kits an echo and a room of their own.
+- **ATTACK** on a kit: left of the middle a harder hit (a click, a deeper pitch drop), right of it a softer one (it
+  fades in, up to 40 ms). On every other sound ATTACK's right half now reaches at least 150 ms.
+- **DEPTH** in REPEAT 1, 1/2 and 1/4, REVERSE, HALF, DOUBLE and FREEZE: left of the middle
+  the effect is blended with what plays. Right of the middle the effect is pushed: repeats, REVERSE and HALF go lower,
+  DOUBLE higher, and FREEZE sinks what plays under the frozen room. PUMP: left a light, quick dip, right the full pump.
+  Pressing on an effect's key keeps repeats, REVERSE, HALF and DOUBLE in tune; a firm press takes them a whole octave.
+- **REVERB** is the room's size as well as its level: left a smaller room, right a bigger one with a longer tail.
+- The room's eight lines are laid out to fit their memory at any sample rate (the VIBE edition found a host rate
+  where they did not). At the FM-1's own 44.1 kHz nothing changes.
+
+- **The Lightpad runs FINGERPAINT's own program** (FINGERPAINT GRID, `pad/`), loaded into its memory every time it
+  links, the way ROLI's NOISE app drove it: never saved as the pad's default and never its firmware, so unplugged it is
+  ROLI's own again. Every part has its own screen: a kit's pads each a colour, a melodic part in a two-colour gradient
+  by note with the root white and the notes outside the scale dim, as NOISE colours them. A new part sweeps across the
+  pad. The lightest tap plays (at about a quarter, as NOISE) and glows; light touches count for more. The side button
+  is FINGERPAINT's: a quick press is the next part, as before; held, the pad is the sixteen effects (a square each,
+  harder = deeper) while what you play rings on, and letting go plays again. A pad that will not take the program
+  works as in 1.3.
+
+What Evan's playtests with the Lightpad turn up goes into the next version.
 
 ## New in 1.3: the Lightpad overhaul
 
@@ -175,21 +248,21 @@ The tables are computed from sums of harmonics by `fm1/tools/wt_make.py`; nothin
 
 | | |
 | --- | --- |
-| Keys | Play the selected part (a kit: the lowest key is its first drum). They feel velocity and pressure: leaning on a held key presses harder. |
+| Keys | Play the selected part (a kit: the lowest key is its first drum). The twenty from F3 to C5 feel velocity and pressure: leaning on a held key presses harder. The seven of the top row (C#5 to G5) feel velocity only. |
 | OCT-, OCT+ | The keys an octave down or up, and the Lightpad's grid with them. **FX + OCT**: the key a semitone down or up. Both at once: back to the middle. |
 | SEL, ENV, LFO, EDIT | Parts 1 to 4. With **FX** held: mute the part, or bring it back. |
 | REC | The selected part's loop button. Empty: record, and REC again closes the loop. Playing: a new layer, and REC again lays it. Held a second: the last layer comes off. **FX + REC**: the part's field is gone, or, when it has none, the part is empty again. |
 | PLAY | Every loop from its top, or stop. **FX + PLAY**, twice: every part is empty again. |
 | SEQ | The layer taken off comes back. |
 | FX held | The keys are the loop pedal and the effects, as in PAINT (below): an effect starts at the FX page's DEPTH, and pressing harder on its key takes it deeper. Tapped alone: the latched effects let go. |
-| ARP | Tapped: the way to play, DUO, PAINT, SHAPE, SHAPE FX, FIELD. Held: sustain, what you let go of rings on until ARP comes up. |
+| ARP | Tapped: the way to play, DUO, PAINT, SHAPE, SHAPE FX, FIELD (no pad linked: DUO and FIELD). Held: sustain, what you let go of rings on until ARP comes up. |
 | SELECT | The part. With **FX** held: the selected part's dice number. On a list page: the row. |
 | PRESETS | The selected part's sound. |
 | KNOB 1 to 4 | The four values at the foot of the screen. **HOME** or **ALGORITHM** turns to the next page of them. |
 | HOME held | PAD CHECK: what the pad is, how it is set up, and the last touch's five values. HOME again: back. |
 | The pad's side button | The next part (a Lightpad set up by FINGERPAINT). |
 | GLO | PAD LINK, then SETUP, then back. **HOME** goes back at once. |
-| SAVE | Keeps the settings (it is lit while something has changed). On PAD LINK: links the picked pad, or lets the linked one go. |
+| SAVE | Tapped: keeps the settings (it is lit while something has changed). Held: keeps the loops too, through a power-off (1.4). On PAD LINK: links the picked pad, or lets the linked one go. |
 | MASTER | The volume. |
 
 The knobs' pages:
@@ -229,8 +302,8 @@ dot for every note that sounds, as big as it is pressed, moved by its glide, in 
 leaves; a frame round every note of a field, as bright as the note is heavy. The four parts are beside it: sound,
 what the part does (EMPTY, REC, LOOP x3, LAYER 4, FIELD, LOOP + FIELD, MUTED), where the loop or the field's phrase
 is, how loud the part is. Under them the four knobs, then two lines: the effects that are on, the tempo and the
-keys' octave; the pad's link and how much of the chip's time the sound takes. When the chip runs out of time the
-firmware plays fewer voices at once (MAX 6) and gives them back when there is room.
+keys' octave; the pad's link (on SETUP also how much of the chip's time the sound takes). When the chip runs out of
+time the firmware plays fewer voices at once (MAX 6) and gives them back when there is room.
 
 A screen reader ([fm1-reader](https://github.com/charlesvestal/fm1-reader)) hears the pages, the knobs and the
 messages.
