@@ -15,6 +15,8 @@ What it holds the build to:
            brightens, glide is a semitone a pad, a slow lift rings, single-channel mode still expresses, the grids are the
            pad's, the side button steps the parts, SUSTAIN holds
   pad      fpm_pad.c's settings messages byte for byte, the link's handshake, the side button (fm1/test/padtest.c)
+  grid     FINGERPAINT GRID (our Lightpad program) loaded into a pretend pad byte for byte, over USB- and Bluetooth-sized
+           packets and with packets lost; it answers; screens go into its heap; the side button (fm1/test/gridtest.c)
   fx       each of the sixteen effects clearly heard over a loop and live at the default DEPTH; pressing goes deeper
   sounds   the ten new sounds are in tune, as loud as the old ones, end when let go, and answer to PRESS and SLIDE the
            way the manual says
@@ -851,6 +853,24 @@ def check_pad():
     ok(r.returncode == 0, "pad: every check of padtest passed", r.stdout[-300:])
 
 
+def check_grid():
+    """fpm_grid.c: FINGERPAINT GRID loaded into a pretend Lightpad's memory byte for byte, over USB-sized and
+    Bluetooth-sized packets, with packets lost; it answers PING; screens go into its heap; the side button
+    (fm1/test/gridtest.c)"""
+    exe = os.path.join(OUT, "gridtest")
+    cc = os.environ.get("CC", "cc")
+    r = subprocess.run([cc, "-std=c99", "-O2", "-Wall", "-Wextra", "-o", exe, os.path.join(HERE, "gridtest.c"),
+                        os.path.join(APP, "fpm_pad.c"), os.path.join(APP, "fpm_grid.c")], capture_output=True, text=True)
+    ok(r.returncode == 0 and not r.stderr.strip(), "grid: the pad program's loader builds without a warning", r.stderr[:300])
+    if r.returncode:
+        return
+    r = subprocess.run([exe], capture_output=True, text=True)
+    for ln in r.stdout.splitlines():
+        if ln.startswith(("ok ", "FAIL ")):
+            ok(ln.startswith("ok "), ln.split(None, 1)[1].strip())
+    ok(r.returncode == 0, "grid: every check of gridtest passed", r.stdout[-300:])
+
+
 # ------------------------------------------------------------------------------------------------ the effects ----
 # Each of the sixteen punch-in effects, held on its key (FX + a white key) at the default DEPTH, over a loop and while
 # the pad plays live: the moment must differ clearly from the same moment without it, frame by frame in its spectrum
@@ -929,7 +949,7 @@ def check_fx():
     ok(d >= 3 and lp_level(a1, t + 0.2, t + 1.4) < lp_level(a0, t + 0.2, t + 1.4), "fx: pressing on an effect's key takes it deeper", "%.1f dB" % d)
 
 
-CHECKS = [("v09", check_v09), ("sounds", check_sounds), ("density", check_density), ("drift", check_drift), ("field", check_field), ("ear", check_ear), ("motion", check_motion), ("qa", check_qa), ("lightpad", check_lightpad), ("pad", check_pad), ("fx", check_fx)]
+CHECKS = [("v09", check_v09), ("sounds", check_sounds), ("density", check_density), ("drift", check_drift), ("field", check_field), ("ear", check_ear), ("motion", check_motion), ("qa", check_qa), ("lightpad", check_lightpad), ("pad", check_pad), ("grid", check_grid), ("fx", check_fx)]
 
 if __name__ == "__main__":
     if len(sys.argv) >= 3 and sys.argv[1] == "--v09":

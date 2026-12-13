@@ -1,0 +1,75 @@
+# FINGERPAINT FM-1 in the host simulator (1.4): with no pad linked the FM-1's keys play alone. ARP offers the two
+# ways that need no pad (DUO, FIELD); one that needs a pad, set in SETUP, waits for one and DUO plays meanwhile.
+# SLIDE is the slide itself (the keys do not slide); BEND, a finger's glide, is greyed. A pad that plays brings it all
+# back: the saved way to play, SLIDE as how much a finger's slide does.
+wait 700
+master 4096
+# nothing in the headphone jack: the built-in speaker plays the left channel only, so one channel goes out (both
+# sides the same); headphones in: stereo again.
+# with the jack empty the speaker's voice runs too (PIKOVIBE's: what the speaker can't play out, +7 dB, a limiter
+# near the top of MASTER); headphones in, none
+expect speaker 1
+expect voice 1
+jack in
+wait 100
+expect speaker 0
+expect voice 0
+jack out
+wait 100
+expect speaker 1
+expect voice 1
+expect here 0
+expect playmode 0
+tap ARP
+expect mode 4
+expect playmode 4
+tap ARP
+expect mode 0
+# SETUP: WAY TO PLAY set to PAINT, which needs a pad: DUO plays
+tap GLO
+tap GLO
+expect page 2
+expect row 0
+turn K1 1
+expect mode 1
+expect playmode 0
+shot setup_needs_pad.png
+tap HOME
+expect page 0
+# SLIDE (PLAY's knob 4) with no pad: the slide itself, from the middle
+tap LFO
+expect sel 2
+expect kpage 0
+key 7 down
+wait 120
+expect vslide 0
+key 7 up
+wait 50
+turn K4 10
+key 7 down
+wait 200
+expect vslide >30
+shot slide_knob.png
+key 7 up
+wait 3000
+# BEND (SOUND's knob 3): greyed, and turning it says why
+listen
+turn ALGO 1
+expect kpage 1
+wait 50
+turn K3 5
+wait 50
+said BEND NEEDS A PAD
+shot bend_greyed.png
+turn ALGO -1
+expect kpage 0
+# a pad plays (MPE on channel 2 through the USB port): it is here, PAINT plays, SLIDE is a finger's again
+midi USB B1 4A 40
+midi USB 91 3C 64
+wait 80
+expect here 1
+expect playmode 1
+expect vslide <30
+midi USB 81 3C 40
+wait 50
+expect cuts 0

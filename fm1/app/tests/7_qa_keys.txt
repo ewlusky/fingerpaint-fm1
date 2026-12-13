@@ -36,15 +36,12 @@ wait 50
 expect page 0
 tap ARP
 wait 50
-expect mode 1
+expect mode 4
 expect live 1
 key 7 up
 wait 4000
 expect live 0
 expect fingers 0
-tap ARP
-tap ARP
-tap ARP
 tap ARP
 wait 50
 expect mode 0

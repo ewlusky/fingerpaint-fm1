@@ -41,6 +41,9 @@ int  fpad_next(uint32_t ms, uint8_t *out);   /* the next SysEx to send now (its 
 void fpad_rx(const uint8_t *m, int n, uint32_t ms);   /* a whole SysEx (F0 .. F7) that came from the pad */
 void fpad_feel(int feel);             /* 0 SOFT, 1 MEDIUM, 2 FIRM: the pad's strike, press and lift sensitivities */
 int  fpad_scale_id(int fp_scale);     /* FINGERPAINT's scale (FPP_SCALE_NAME order) -> ROLI's scale number */
+void fpad_api(void);                  /* ROLI's API mode was asked for (fpm_grid.c): keep it alive with a ping a second */
+/* every ACK (0x02, a = packet), button (0x20 down / 0x21 up, a = button) and program event (0x28, a b c) the pad sends */
+extern void (*fpad_hook)(int type, uint32_t a, uint32_t b, uint32_t c, uint32_t ms);
 
 /* the bare encoder (the bench checks its bytes against messages captured from real ROLI devices) */
 int  fpad_enc_set(int item_id, int32_t v, uint8_t *out);     /* setConfig */

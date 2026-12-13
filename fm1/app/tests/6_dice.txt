@@ -51,9 +51,6 @@ turn SELECT -1
 expect sel 0
 # FIELD: two keys are painted into part 1's field; it plays them on at the tempo, and their keys stay lit
 tap ARP
-tap ARP
-tap ARP
-tap ARP
 expect mode 4
 key 7 down 110
 wait 200
